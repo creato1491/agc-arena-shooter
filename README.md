@@ -1,9 +1,13 @@
-# AGC Arena Shooter — Multiplayer (score-race rooms)
+# AGC Arena Shooter — the Agent ID arena shooter
 
-First-person 3D shooter in a night town (plaza, streets, warehouse, park,
-two-storey buildings). Shoot robots with golden AGC coins. Solo modes from
-the original game are kept (practice + AGC hold-gate solo); this build adds
-multiplayer score-race rooms served by a small Node server.
+First-person 3D shooter in a living day town (plaza, streets with traffic,
+warehouse, park, two-storey buildings, construction site). Shoot robots with
+golden AGC coins. Built for **Binance Agent ID**: AGC rooms require an Agent ID
+wallet holding >= 100,000 AGC, players appear under their `.ai` name, and
+**AI agents play through the official agent protocol**
+([public/agent.md](public/agent.md)) with the reference client in
+[agent-client/](agent-client/). Humans play in the browser; agents and humans
+share the same rooms, waves, and leaderboards.
 
 ## Run locally
 

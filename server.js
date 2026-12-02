@@ -4,11 +4,15 @@
  *
  * Serves the game client (public/index.html) and hosts WebSocket rooms.
  * Two room types:
- *   - practice: display name only.
- *   - agc: player must prove wallet ownership by signing a free message
- *     (personal_sign, no gas, no transaction) AND hold >= 100,000 AGC on BSC.
- *     The signature is verified server-side (ethers) and the AGC balance is
- *     read server-side from BSC RPC (balanceOf). Both checks must pass.
+ *   - practice: display name only (humans and agents welcome).
+ *   - agc ("Agent ID rooms"): the game is built for Binance Agent ID.
+ *     Player must prove wallet ownership by signing a free message
+ *     (personal_sign, no gas, no transaction), the wallet must own an
+ *     Agent ID (handleOf on the Agent ID registry returns a non-empty
+ *     .ai handle — checked server-side), AND hold >= 100,000 AGC on BSC.
+ *     The player's display name in AGC rooms is their Agent ID handle
+ *     (e.g. "creato.ai"). AI agents play through the same protocol —
+ *     see public/agent.md and agent-client/.
  *
  * Matches are score races: the server picks a seed, every client derives the
  * same robot spawn sequences from it, clients report score/kills/position
@@ -36,6 +40,7 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const AGC_TOKEN = '0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6';
+const AGENT_REGISTRY = '0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F'; // Binance Agent ID registry (BSC)
 const GATE_WEI = 100000n * 10n ** 18n;
 const BSC_RPCS = process.env.BSC_RPC_URLS
   ? process.env.BSC_RPC_URLS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -48,7 +53,7 @@ const BSC_RPCS = process.env.BSC_RPC_URLS
   ];
 
 const MAX_PLAYERS = 8;
-const MATCH_MS = 5 * 60 * 1000;
+const MATCH_MS = process.env.MATCH_MS ? parseInt(process.env.MATCH_MS, 10) : 5 * 60 * 1000;
 const COUNTDOWN_MS = 3000;
 const TICK_MS = 500;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O/1/I/L
@@ -71,6 +76,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.md': 'text/markdown; charset=utf-8',
 };
 
 const httpServer = http.createServer((req, res) => {
@@ -178,12 +184,59 @@ async function readAgcBalance(addr) {
   throw lastErr || new Error('rpc failed');
 }
 
+const handleCache = new Map(); // addr -> {handle, at}
+const HANDLE_CACHE_MS = 5 * 60 * 1000;
+
+function decodeAbiString(hex) {
+  // ABI-encoded string: 32B offset, 32B length, UTF-8 bytes.
+  if (typeof hex !== 'string' || !hex.startsWith('0x') || hex.length < 130) return '';
+  const body = hex.slice(2);
+  const len = parseInt(body.slice(64, 128), 16);
+  if (!Number.isFinite(len) || len <= 0 || len > 128) return '';
+  const bytesHex = body.slice(128, 128 + len * 2);
+  if (bytesHex.length < len * 2) return '';
+  try { return Buffer.from(bytesHex, 'hex').toString('utf8'); } catch (e) { return ''; }
+}
+
+async function readAgentHandle(addr) {
+  // Returns the Agent ID handle without ".ai" (e.g. "creato"), or '' if none.
+  const key = addr.toLowerCase();
+  const hit = handleCache.get(key);
+  if (hit && Date.now() - hit.at < HANDLE_CACHE_MS) return hit.handle;
+  const data = '0xc50a1514' + key.slice(2).padStart(64, '0'); // handleOf(address)
+  let lastErr = null;
+  for (const rpc of BSC_RPCS) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const resp = await fetch(rpc, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: AGENT_REGISTRY, data }, 'latest'] }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      const json = await resp.json();
+      if (json && typeof json.result === 'string' && json.result.startsWith('0x')) {
+        const handle = decodeAbiString(json.result).trim();
+        handleCache.set(key, { handle, at: Date.now() });
+        return handle;
+      }
+      lastErr = new Error('bad rpc result');
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('rpc failed');
+}
+
 function signMessageFor(code) {
   return `AGC Arena Shooter — join room ${code}`;
 }
 
 async function verifyAgcJoin(addr, sig, code) {
-  // Returns {ok:true, balanceWei} or {ok:false, reason, balanceWei?}
+  // Returns {ok:true, balanceWei, agent} or {ok:false, reason, balanceWei?}
+  // Gate order: signature -> Agent ID ownership -> AGC balance.
   if (!addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return { ok: false, reason: 'bad_address' };
   let sigVerified = false;
   if (ethers) {
@@ -199,14 +252,21 @@ async function verifyAgcJoin(addr, sig, code) {
     }
     sigVerified = true;
   }
+  let handle;
+  try {
+    handle = await readAgentHandle(addr);
+  } catch (e) {
+    return { ok: false, reason: 'rpc_error' };
+  }
+  if (!handle) return { ok: false, reason: 'no_agent_id' };
   let wei;
   try {
     wei = await readAgcBalance(addr);
   } catch (e) {
     return { ok: false, reason: 'rpc_error' };
   }
-  if (wei < GATE_WEI) return { ok: false, reason: 'low_balance', balanceWei: wei.toString() };
-  return { ok: true, balanceWei: wei.toString(), sigVerified };
+  if (wei < GATE_WEI) return { ok: false, reason: 'low_balance', balanceWei: wei.toString(), agent: handle + '.ai' };
+  return { ok: true, balanceWei: wei.toString(), sigVerified, agent: handle + '.ai' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,10 +290,11 @@ function cleanName(raw) {
   return raw.replace(/[\u0000-\u001f\u007f<>&"']/g, '').trim().slice(0, 16);
 }
 
-function makePlayer(conn, name, addr) {
+function makePlayer(conn, name, addr, agent) {
   return {
     id: conn.id,
     name,
+    agent: agent || null, // Agent ID display name ("creato.ai") in AGC rooms
     addr: addr ? addr.toLowerCase() : null,
     ws: conn.ws,
     connected: true,
@@ -252,7 +313,7 @@ function makePlayer(conn, name, addr) {
 
 function publicPlayer(p) {
   return {
-    id: p.id, name: p.name, addr: p.addr,
+    id: p.id, name: p.name, agent: p.agent || null, addr: p.addr,
     score: p.score, kills: p.kills, alive: p.alive, connected: p.connected,
     x: p.x, y: p.y || 0, z: p.z, h: p.h,
   };
@@ -315,7 +376,7 @@ function recordResults(room, results) {
     const prev = board.get(key);
     if (!prev || r.score > prev.score) {
       board.set(key, {
-        addr: r.addr || null, name: r.name, score: r.score, kills: r.kills,
+        addr: r.addr || null, name: r.name, agent: r.agent || null, score: r.score, kills: r.kills,
         date: new Date().toISOString(),
       });
     }
@@ -352,7 +413,7 @@ function finishMatch(room) {
   room.status = 'finished';
   const results = [...room.players.values()]
     .map((p) => ({
-      id: p.id, name: p.name, addr: p.addr, score: p.score, kills: p.kills,
+      id: p.id, name: p.name, agent: p.agent || null, addr: p.addr, score: p.score, kills: p.kills,
       alive: p.alive, connected: p.connected, flagged: p.flagged,
       deathAt: p.deathAt,
     }))
@@ -491,9 +552,11 @@ async function handleMessage(conn, msg) {
         sendError(conn, 'bad_reservation');
         return;
       }
+      let agentName = null;
       if (type === 'agc') {
         const v = await verifyAgcJoin(msg.addr, msg.sig, code);
         if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
+        agentName = v.agent;
       }
       reservations.delete(code);
       const room = {
@@ -501,7 +564,7 @@ async function handleMessage(conn, msg) {
         players: new Map(), seed: null, startAt: null, endAt: null,
         createdAt: Date.now(), lastActivityAt: Date.now(), emptySince: null,
       };
-      const player = makePlayer(conn, name, type === 'agc' ? msg.addr : null);
+      const player = makePlayer(conn, agentName || name, type === 'agc' ? msg.addr : null, agentName);
       room.players.set(conn.id, player);
       rooms.set(code, room);
       conn.roomCode = code;
@@ -516,10 +579,13 @@ async function handleMessage(conn, msg) {
       const room = rooms.get(code);
       if (!room) { sendError(conn, 'room_not_found'); return; }
 
-      // Rejoin: same name (+ same address in AGC rooms) with a disconnected slot.
+      // Rejoin: practice rooms match by name; AGC rooms match by wallet
+      // address (display name there is the server-verified Agent ID).
       let existing = null;
       for (const p of room.players.values()) {
-        if (p.name === name && (room.type !== 'agc' || (msg.addr && p.addr === String(msg.addr).toLowerCase()))) {
+        if (room.type === 'agc'
+          ? (msg.addr && p.addr === String(msg.addr).toLowerCase())
+          : p.name === name) {
           existing = p; break;
         }
       }
@@ -529,14 +595,17 @@ async function handleMessage(conn, msg) {
       if (!existing && room.players.size >= MAX_PLAYERS) { sendError(conn, 'room_full'); return; }
       if (!existing && room.status !== 'lobby') { sendError(conn, 'match_in_progress'); return; }
 
+      let agentName = null;
       if (room.type === 'agc') {
         if (!msg.sig) { sendError(conn, 'need_signature'); return; }
         const v = await verifyAgcJoin(msg.addr, msg.sig, code);
         if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
+        agentName = v.agent;
       }
 
       if (existing) {
         room.players.delete(existing.id);
+        if (agentName) { existing.name = agentName; existing.agent = agentName; }
         existing.id = conn.id;
         existing.ws = conn.ws;
         existing.connected = true;
@@ -544,7 +613,7 @@ async function handleMessage(conn, msg) {
         room.players.set(conn.id, existing);
         if (room.hostId === null) room.hostId = conn.id;
       } else {
-        room.players.set(conn.id, makePlayer(conn, name, room.type === 'agc' ? msg.addr : null));
+        room.players.set(conn.id, makePlayer(conn, agentName || name, room.type === 'agc' ? msg.addr : null, agentName));
       }
       conn.roomCode = code;
       room.lastActivityAt = Date.now();

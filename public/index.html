@@ -133,6 +133,7 @@
   .mpScore{margin-left:auto;font-weight:900;color:var(--gold2);font-variant-numeric:tabular-nums;}
   .mpKills{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;}
   .mpRank{font-weight:900;color:var(--muted);min-width:22px;}
+  .mpAgentTag{color:#ffd94d;font-size:10px;font-weight:900;border:1px solid rgba(255,217,77,.55);border-radius:6px;padding:1px 5px;white-space:nowrap;}
   .mpDeadTag{color:var(--red);font-size:11px;font-weight:700;}
   .mpEmpty{color:var(--muted);font-size:13px;padding:6px 2px;}
   #mpBoard{position:absolute;right:12px;top:210px;width:216px;max-width:46vw;}
@@ -223,9 +224,14 @@
     </ul>
     <div class="modeRow">
       <button class="modeBtn on" id="modePractice" type="button"><span data-i18n="practice">Chơi thử</span><small data-i18n="practiceSub">Không cần ví — xu ảo</small></button>
-      <button class="modeBtn" id="modeAgc" type="button"><span data-i18n="agcMode">Chế độ AGC</span><small data-i18n="agcSub">Giữ AGC thật mới chơi được</small></button>
+      <button class="modeBtn" id="modeAgc" type="button"><span data-i18n="agcMode">Chế độ Agent ID</span><small data-i18n="agcSub">Có Agent ID + giữ AGC thật</small></button>
     </div>
     <button class="bigBtn mpEntry" id="mpBtn" type="button">⚔ &nbsp;<span data-i18n="mpRooms">Phòng nhiều người</span></button>
+    <div class="plate" id="agentPlate" style="margin-top:12px;text-align:left;">
+      <div class="label" data-i18n="agentBoxT">DÀNH CHO AGENT</div>
+      <p data-i18n="agentBoxD" style="font-size:12px;color:var(--muted);margin:6px 0 8px;">Agent AI có ví Agent ID chơi được game này: dán câu lệnh dưới đây cho agent của anh, agent sẽ tự đọc hướng dẫn và vào phòng thi điểm.</p>
+      <button class="wBtn" id="agentCopyBtn" type="button" style="width:100%;"><span data-i18n="agentCopy">Sao chép câu lệnh cho agent</span></button>
+    </div>
     <div id="walletBox" class="hidden"></div>
     <button class="bigBtn" id="startBtn" type="button">▶ &nbsp;VÀO ĐẤU TRƯỜNG</button>
     <p data-i18n="controls" style="font-size:12px;color:var(--muted);margin-bottom:0;">Trên máy tính: bấm vào game để khóa chuột, WASD + chuột. Trên điện thoại: cần gạt bên trái để chạy, kéo màn hình bên phải để ngắm, nút BẮN bên phải.</p>
@@ -266,7 +272,7 @@
     <input id="mpNameInput" class="mpInput" maxlength="16" placeholder="Tên của anh">
     <div class="modeRow">
       <button class="modeBtn on" id="mpTypePractice" type="button"><span data-i18n="practice">Chơi thử</span><small data-i18n="mpPracticeSub">Chỉ cần tên</small></button>
-      <button class="modeBtn" id="mpTypeAgc" type="button"><span data-i18n="agcMode">Chế độ AGC</span><small data-i18n="mpAgcSub">Giữ ≥100.000 AGC mới vào được</small></button>
+      <button class="modeBtn" id="mpTypeAgc" type="button"><span data-i18n="agcMode">Chế độ Agent ID</span><small data-i18n="mpAgcSub">Agent ID + giữ ≥100.000 AGC</small></button>
     </div>
     <div id="mpWalletLine" class="wMsg hidden"></div>
     <div id="mpEntryBox">
@@ -1139,9 +1145,9 @@ vi:{
   rule3:'Địch chạm vào người sẽ cắn trừ máu. Hết máu là thua.',
   rule4:'Sống sót qua từng đợt — đợt sau địch đông hơn, nhanh hơn.',
   practice:'Chơi thử', practiceSub:'Không cần ví — xu ảo',
-  agcMode:'Chế độ AGC', agcSub:'Giữ AGC thật mới chơi được',
+  agcMode:'Chế độ Agent ID', agcSub:'Có Agent ID + giữ AGC thật',
   connectWallet:'Kết nối ví',
-  holdNote:'Giữ ≥ 100.000 AGC trong ví để mở khóa chế độ này. Game chỉ đọc số dư — không chuyển tiền, không yêu cầu ký giao dịch.',
+  holdNote:'Game dành cho Agent ID: ví cần có Agent ID (tên .ai) và giữ ≥ 100.000 AGC để mở khóa. Game chỉ đọc số dư — không chuyển tiền, không yêu cầu ký giao dịch.',
   balance:'Số dư AGC', buyAGC:'Mua AGC', recheck:'Kiểm tra lại',
   bestScore:'Điểm cao nhất', walletBest:'Điểm cao nhất của ví',
   enterArena:'VÀO ĐẤU TRƯỜNG', enterAgc:'VÀO ĐẤU TRƯỜNG — CHẾ ĐỘ AGC',
@@ -1153,7 +1159,13 @@ vi:{
   needChain:'Ví đang ở mạng khác. Bấm nút dưới để chuyển sang BNB Chain (BSC).',
   switchChain:'Chuyển sang BNB Chain',
   shortfall:'Chưa đủ điều kiện: còn thiếu {n} AGC nữa để mở khóa (cần 100.000 AGC).',
-  unlocked:'Đủ điều kiện! Số dư đạt mức giữ 100.000 AGC — bấm Vào đấu trường để chơi chế độ AGC.',
+  unlocked:'Đủ điều kiện! Agent ID và số dư AGC đều đạt — bấm Vào đấu trường để chơi.',
+  agentIdLine:'Agent ID: {a}.ai ✓',
+  noAgentId:'Ví này chưa có Agent ID. Game dành cho người có Agent ID — mở Binance Wallet → Agent ID để nhận tên .ai miễn phí, rồi bấm Kiểm tra lại.',
+  mpErrNoAgent:'Ví chưa có Agent ID nên không vào được phòng Agent ID. Nhận Agent ID trong Binance Wallet rồi thử lại.',
+  agentBoxT:'DÀNH CHO AGENT',
+  agentBoxD:'Agent AI có ví Agent ID chơi được game này: dán câu lệnh dưới đây cho agent của anh, agent sẽ tự đọc hướng dẫn và vào phòng thi điểm.',
+  agentCopy:'Sao chép câu lệnh cho agent', agentCopied:'Đã sao chép!',
   connecting:'Đang kết nối…', checkFailed:'Chưa đọc được số dư. Bấm Kiểm tra lại.',
   hint:'WASD di chuyển &nbsp;•&nbsp; Chuột ngắm &nbsp;•&nbsp; Click / giữ chuột bắn xu AGC &nbsp;•&nbsp; Space nhảy &nbsp;•&nbsp; Nhặt xu địch rơi ra để có thêm đạn',
   controls:'Trên máy tính: bấm vào game để khóa chuột, WASD + chuột. Trên điện thoại: cần gạt bên trái để chạy, kéo màn hình bên phải để ngắm, nút BẮN bên phải.',
@@ -1169,7 +1181,7 @@ vi:{
   mpTitle:'PHÒNG <span>NHIỀU NGƯỜI</span>',
   mpIntro:'Thi điểm cùng bạn bè trong cùng bản đồ: cùng đợt robot, bảng điểm trực tiếp, trận 5 phút. Tạo phòng rồi gửi mã cho bạn bè.',
   mpName:'Tên hiển thị', mpNamePh:'Tên của anh',
-  mpPracticeSub:'Chỉ cần tên', mpAgcSub:'Giữ ≥100.000 AGC mới vào được',
+  mpPracticeSub:'Chỉ cần tên', mpAgcSub:'Agent ID + giữ ≥100.000 AGC',
   mpCreate:'Tạo phòng', mpJoin:'Vào phòng', mpCode:'Mã phòng',
   mpCopyCode:'Sao chép mã', mpCopied:'Đã sao chép!',
   mpPlayers:'Người chơi', mpHost:'chủ phòng', mpYou:'anh',
@@ -1196,7 +1208,7 @@ vi:{
   mpErrName:'Nhập tên hiển thị trước đã (tối đa 16 ký tự).',
   mpNeedWallet:'Phòng AGC cần ví MetaMask / Binance Wallet trên trình duyệt này.',
   mpSignNote:'Ký 1 tin nhắn miễn phí để chứng minh ví là của anh — không tốn gas, không chuyển tiền.',
-  mpWalletOk:'Ví {a} — đủ điều kiện AGC.',
+  mpWalletOk:'Ví {a} — đủ điều kiện Agent ID + AGC.',
   mpDeadTag:'gục',
   mpFlagged:'điểm đã bị giới hạn',
   allTimeLb:'Bảng xếp hạng mọi thời gian',
@@ -1210,9 +1222,9 @@ zh:{
   rule3:'敌人碰到你会咬伤扣血。生命归零即失败。',
   rule4:'一波波活下去——后面的波次敌人更多、更快。',
   practice:'试玩模式', practiceSub:'无需钱包——虚拟金币',
-  agcMode:'AGC模式', agcSub:'持有真实AGC才能玩',
+  agcMode:'Agent ID 模式', agcSub:'需 Agent ID + 持有真实AGC',
   connectWallet:'连接钱包',
-  holdNote:'钱包持有 ≥100,000 AGC 即可解锁本模式。游戏仅读取余额——不转账、不要求签名。',
+  holdNote:'本游戏为 Agent ID 而设：钱包需拥有 Agent ID（.ai 名称）并持有 ≥100,000 AGC 才能解锁。游戏仅读取余额——不转账、不要求签名。',
   balance:'余额', buyAGC:'购买AGC', recheck:'重新检查',
   bestScore:'最高分', walletBest:'该钱包最高分',
   enterArena:'进入竞技场', enterAgc:'进入竞技场 — AGC模式',
@@ -1224,7 +1236,13 @@ zh:{
   needChain:'钱包当前不在 BNB 链上。点击下方按钮切换到 BNB Chain (BSC)。',
   switchChain:'切换到 BNB Chain',
   shortfall:'尚未达标：还差 {n} AGC 才能解锁（需要 100,000 AGC）。',
-  unlocked:'已达标！余额满足持有 100,000 AGC 的条件——点击进入竞技场开始 AGC 模式。',
+  unlocked:'已达标！Agent ID 与 AGC 余额均满足条件——点击进入竞技场开始。',
+  agentIdLine:'Agent ID：{a}.ai ✓',
+  noAgentId:'该钱包尚无 Agent ID。本游戏为 Agent ID 持有者而设——在 Binance Wallet → Agent ID 免费领取 .ai 名称后，点击重新检查。',
+  mpErrNoAgent:'钱包尚无 Agent ID，无法进入 Agent ID 房间。请先在 Binance Wallet 领取 Agent ID。',
+  agentBoxT:'为 AGENT 而设',
+  agentBoxD:'拥有 Agent ID 钱包的 AI Agent 可以玩本游戏：把下面这句话发给你的 Agent，它会自行阅读指南并加入房间竞技。',
+  agentCopy:'复制给 Agent 的指令', agentCopied:'已复制！',
   connecting:'连接中…', checkFailed:'暂时无法读取余额，请点击重新检查。',
   hint:'WASD 移动 &nbsp;•&nbsp; 鼠标瞄准 &nbsp;•&nbsp; 点击/按住鼠标发射 AGC 金币 &nbsp;•&nbsp; 空格跳跃 &nbsp;•&nbsp; 捡起敌人掉落的金币补充弹药',
   controls:'电脑：点击游戏锁定鼠标，WASD + 鼠标。手机：左侧摇杆移动，滑动右侧屏幕瞄准，右侧按钮射击。',
@@ -1240,7 +1258,7 @@ zh:{
   mpTitle:'多人<span>房间</span>',
   mpIntro:'与好友在同一地图比拼分数：相同波次、实时排行榜、5分钟一局。创建房间后把房间码发给好友。',
   mpName:'昵称', mpNamePh:'输入昵称',
-  mpPracticeSub:'只需昵称', mpAgcSub:'持有≥100,000 AGC才能加入',
+  mpPracticeSub:'只需昵称', mpAgcSub:'Agent ID + 持有 ≥100,000 AGC',
   mpCreate:'创建房间', mpJoin:'加入房间', mpCode:'房间码',
   mpCopyCode:'复制房间码', mpCopied:'已复制！',
   mpPlayers:'玩家', mpHost:'房主', mpYou:'你',
@@ -1267,7 +1285,7 @@ zh:{
   mpErrName:'请先输入昵称（最多16字）。',
   mpNeedWallet:'AGC 房间需要此浏览器中的 MetaMask / 币安钱包。',
   mpSignNote:'免费签名一条消息证明钱包归属——不消耗 gas、不转账。',
-  mpWalletOk:'钱包 {a} — 已满足 AGC 条件。',
+  mpWalletOk:'钱包 {a} — 已满足 Agent ID + AGC 条件。',
   mpDeadTag:'倒下',
   mpFlagged:'分数已被限制',
   allTimeLb:'历史排行榜',
@@ -1291,11 +1309,29 @@ var AGC_TOKEN='0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6';
 var GATE_WEI=100000n*(10n**18n);
 var BUY_URL='https://pancakeswap.finance/swap?outputCurrency=0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6';
 var selMode='practice';
-var W={ addr:null, chainOk:false, balanceWei:null, busy:false };
+var W={ addr:null, chainOk:false, balanceWei:null, agent:null, busy:false };
+var AGENT_REGISTRY='0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F';
 function hasWallet(){ return typeof window!=='undefined' && !!window.ethereum && typeof window.ethereum.request==='function'; }
 function shortAddr(a){ return a? a.slice(0,6)+'…'+a.slice(-4):''; }
 function fmtAGC(wei){ if(wei==null)return '—'; var w=wei/(10n**18n); return w.toString().replace(/\B(?=(\d{3})+(?!\d))/g,','); }
-function gatePassed(){ return !!(W.addr&&W.chainOk&&W.balanceWei!=null&&W.balanceWei>=GATE_WEI); }
+function gatePassed(){ return !!(W.addr&&W.chainOk&&W.balanceWei!=null&&W.balanceWei>=GATE_WEI&&W.agent); }
+function decodeAbiString(hex){
+  if(typeof hex!=='string'||hex.indexOf('0x')!==0||hex.length<130) return '';
+  var body=hex.slice(2);
+  var len=parseInt(body.slice(64,128),16);
+  if(!isFinite(len)||len<=0||len>128) return '';
+  var bh=body.slice(128,128+len*2);
+  if(bh.length<len*2) return '';
+  try{ var bytes=new Uint8Array(len); for(var i=0;i<len;i++) bytes[i]=parseInt(bh.substr(i*2,2),16); return new TextDecoder().decode(bytes); }catch(e){ return ''; }
+}
+async function readAgentHandle(){
+  if(!W.addr||!hasWallet()){ W.agent=null; return; }
+  try{
+    var data='0xc50a1514'+W.addr.slice(2).toLowerCase().padStart(64,'0');
+    var res=await window.ethereum.request({method:'eth_call',params:[{to:AGENT_REGISTRY,data:data},'latest']});
+    W.agent=decodeAbiString(res||'').trim();
+  }catch(e){ W.agent=null; }
+}
 function bestOf(addr){ try{ return parseInt(localStorage.getItem('agcBest_'+addr.toLowerCase())||'0',10)||0; }catch(e){ return 0; } }
 async function readBalance(){
   if(!W.addr||!hasWallet()){ W.balanceWei=null; return; }
@@ -1321,14 +1357,14 @@ async function ensureChain(){
   }
   return checkChain();
 }
-async function refreshWallet(){ await checkChain(); if(W.chainOk)await readBalance(); else W.balanceWei=null; renderWallet(); }
+async function refreshWallet(){ await checkChain(); if(W.chainOk){ await readBalance(); await readAgentHandle(); } else { W.balanceWei=null; W.agent=null; } renderWallet(); }
 async function connectWallet(){
   if(!hasWallet()||W.busy)return; W.busy=true; renderWallet();
   try{
     var accts=await window.ethereum.request({method:'eth_requestAccounts'});
     if(accts&&accts[0])W.addr=accts[0];
     await ensureChain();
-    if(W.chainOk)await readBalance();
+    if(W.chainOk){ await readBalance(); await readAgentHandle(); }
   }catch(e){}
   W.busy=false; renderWallet();
 }
@@ -1350,12 +1386,18 @@ function renderWallet(){
   } else if(!W.chainOk){
     h='<div class="wAddr">'+shortAddr(W.addr)+'</div><div class="wMsg bad" style="margin-top:6px;">'+T('needChain')+'</div><div class="wBtns"><button class="wBtn" data-act="switch" type="button">'+T('switchChain')+'</button></div>';
     btn.disabled=true;
-  } else if(W.balanceWei==null){
+  } else if(W.balanceWei==null||W.agent==null){
     h='<div class="wAddr">'+shortAddr(W.addr)+' • BSC</div><div class="wMsg bad" style="margin-top:6px;">'+T('checkFailed')+'</div><div class="wBtns"><button class="wBtn ghosty" data-act="recheck" type="button">'+T('recheck')+'</button></div>';
+    btn.disabled=true;
+  } else if(!W.agent){
+    h='<div class="wAddr">'+shortAddr(W.addr)+' • BSC</div>'
+     +'<div class="wMsg bad" style="margin-top:6px;">'+T('noAgentId')+'</div>'
+     +'<div class="wBtns"><button class="wBtn ghosty" data-act="recheck" type="button">'+T('recheck')+'</button></div>';
     btn.disabled=true;
   } else if(W.balanceWei<GATE_WEI){
     h='<div class="wRow"><span style="color:var(--muted);">'+T('balance')+'</span><span class="wBal">'+fmtAGC(W.balanceWei)+' AGC</span></div>'
      +'<div class="wAddr">'+shortAddr(W.addr)+' • BSC</div>'
+     +'<div class="wMsg ok" style="margin-top:6px;">'+fmt(T('agentIdLine'),{a:W.agent})+'</div>'
      +'<div class="wMsg bad" style="margin-top:6px;">'+fmt(T('shortfall'),{n:fmtAGC(GATE_WEI-W.balanceWei)})+'</div>'
      +'<div class="wBtns"><a class="wBtn" href="'+BUY_URL+'" target="_blank" rel="noopener">'+T('buyAGC')+'</a><button class="wBtn ghosty" data-act="recheck" type="button">'+T('recheck')+'</button></div>';
     btn.disabled=true;
@@ -1363,6 +1405,7 @@ function renderWallet(){
     var best=bestOf(W.addr);
     h='<div class="wRow"><span style="color:var(--muted);">'+T('balance')+'</span><span class="wBal">'+fmtAGC(W.balanceWei)+' AGC</span></div>'
      +'<div class="wAddr">'+shortAddr(W.addr)+' • BSC</div>'
+     +'<div class="wMsg ok" style="margin-top:6px;">'+fmt(T('agentIdLine'),{a:W.agent})+'</div>'
      +'<div class="wMsg ok" style="margin-top:6px;">'+T('unlocked')+'</div>'
      +(best>0?'<div style="margin-top:4px;color:var(--muted);">'+T('bestScore')+': <b style="color:var(--gold2);">'+best+'</b></div>':'')
      +'<div class="wBtns"><button class="wBtn ghosty" data-act="recheck" type="button">'+T('recheck')+'</button></div>';
@@ -1580,7 +1623,7 @@ function startGame(mode){
   el.realPlate.classList.toggle('hidden',S.gameMode!=='agc');
   if(S.gameMode==='agc'){
     el.realBal.textContent=fmtAGC(W.balanceWei);
-    el.wAddr.textContent=shortAddr(W.addr)+' • BSC';
+    el.wAddr.textContent=(W.agent?W.agent+'.ai • ':'')+shortAddr(W.addr)+' • BSC';
     readBalance().then(function(){ el.realBal.textContent=fmtAGC(W.balanceWei); renderWallet(); });
   }
   if(isTouch) el.touch.classList.add('on');
@@ -1871,7 +1914,7 @@ function mpOnError(m){
   if(r==='bad_reservation'){ MP.reserveFor='create'; mpSend({t:'reserve'}); return; }
   var map={ room_not_found:'mpErrRoomNotFound', room_full:'mpErrFull', name_taken:'mpErrNameTaken',
     match_in_progress:'mpErrInProgress', bad_signature:'mpErrBadSig', missing_signature:'mpErrBadSig',
-    bad_address:'mpErrBadSig', rpc_error:'mpErrRpc', bad_name:'mpErrName', server_error:'mpErrConn' };
+    bad_address:'mpErrBadSig', rpc_error:'mpErrRpc', bad_name:'mpErrName', server_error:'mpErrConn', no_agent_id:'mpErrNoAgent' };
   if(r==='low_balance'){
     var bal='0'; try{ bal=fmtAGC(BigInt(m.balanceWei||'0')); }catch(e){}
     mpShowErr(fmt(T('mpErrLowBal'),{n:bal})); return;
@@ -1988,7 +2031,7 @@ function mpBeginMatch(m, room){
   mpEl('mpBoard').classList.remove('hidden');
   mpEl('mpTimerPlate').classList.remove('hidden');
   el.realPlate.classList.toggle('hidden',S.gameMode!=='agc');
-  if(S.gameMode==='agc'){ el.realBal.textContent=fmtAGC(W.balanceWei); el.wAddr.textContent=shortAddr(W.addr||'')+' • BSC'; }
+  if(S.gameMode==='agc'){ el.realBal.textContent=fmtAGC(W.balanceWei); el.wAddr.textContent=(W.agent?W.agent+'.ai • ':'')+shortAddr(W.addr||'')+' • BSC'; }
   if(isTouch) el.touch.classList.add('on');
   if(!isTouch){ try{ renderer.domElement.requestPointerLock(); }catch(e){} }
   S.mode='mpcount';
@@ -2142,6 +2185,7 @@ function mpPlayerRow(p, idx, opts){
   var nm=document.createElement('span'); nm.className='mpName';
   nm.textContent=p.name+(opts&&opts.me?' ('+T('mpYou')+')':'')+(opts&&opts.host?' • '+T('mpHost'):'');
   row.appendChild(nm);
+  if(p.agent){ var ag=document.createElement('span'); ag.className='mpAgentTag'; ag.textContent='◆ Agent ID'; row.appendChild(ag); }
   if(p.addr){ var ad=document.createElement('span'); ad.className='mpAddr'; ad.textContent=shortAddr(p.addr); row.appendChild(ad); }
   if(opts&&opts.score!=null){ var sc=document.createElement('span'); sc.className='mpScore'; sc.textContent=opts.score; row.appendChild(sc); }
   if(opts&&opts.kills!=null){ var kl=document.createElement('span'); kl.className='mpKills'; kl.textContent='☠ '+opts.kills; row.appendChild(kl); }
@@ -2201,6 +2245,7 @@ function mpRenderAllTime(){
     var rk=document.createElement('span'); rk.className='mpRank'; rk.textContent=(i+1)+'.'; row.appendChild(rk);
     var nm=document.createElement('span'); nm.className='mpName';
     nm.textContent=r.name+(r.addr?' • '+shortAddr(r.addr):''); row.appendChild(nm);
+    if(r.agent){ var ag2=document.createElement('span'); ag2.className='mpAgentTag'; ag2.textContent='◆ Agent ID'; row.appendChild(ag2); }
     var kl=document.createElement('span'); kl.className='mpKills'; kl.textContent='☠ '+r.kills; row.appendChild(kl);
     var sc=document.createElement('span'); sc.className='mpScore'; sc.textContent=r.score; row.appendChild(sc);
     list.appendChild(row);
@@ -2218,13 +2263,21 @@ function mpRenderWalletLine(){
   if(MP.roomType!=='agc'){ line.classList.add('hidden'); return; }
   line.classList.remove('hidden');
   if(!hasWallet()) line.textContent=T('mpNeedWallet');
-  else if(W.addr&&W.chainOk&&W.balanceWei!=null&&W.balanceWei>=GATE_WEI) line.textContent=fmt(T('mpWalletOk'),{a:shortAddr(W.addr)})+' '+T('mpSignNote');
+  else if(W.addr&&W.chainOk&&W.balanceWei!=null&&W.balanceWei>=GATE_WEI&&W.agent) line.textContent=fmt(T('mpWalletOk'),{a:W.agent+'.ai'})+' '+T('mpSignNote');
+  else if(W.addr&&W.chainOk&&W.agent==='') line.textContent=T('mpErrNoAgent');
   else if(W.addr) line.textContent=shortAddr(W.addr)+' • '+T('mpSignNote');
   else line.textContent=T('mpSignNote');
 }
 
 /* ----- bindings ----- */
 mpEl('mpBtn').addEventListener('click',function(){ mpOpenLobby(); });
+document.getElementById('agentCopyBtn').addEventListener('click',function(){
+  var txt='Hãy chơi AGC Arena Shooter bằng ví Agent ID của bạn: đọc hướng dẫn tại https://agc-arena-shooter.onrender.com/agent.md rồi làm theo — vào phòng Agent ID (hoặc tạo phòng rồi gửi mã cho tôi) và thi điểm với tôi.';
+  var btn=this;
+  function done(){ btn.innerHTML='<span>'+T('agentCopied')+'</span>'; setTimeout(function(){ btn.innerHTML='<span>'+T('agentCopy')+'</span>'; },1800); }
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(done).catch(function(){ window.prompt('Copy:',txt); }); }
+  else window.prompt('Copy:',txt);
+});
 mpEl('mpBackBtn').addEventListener('click',function(){ mpLeave(true); });
 mpEl('mpCreateBtn').addEventListener('click',function(){ mpCreate(); });
 mpEl('mpJoinBtn').addEventListener('click',function(){ mpJoin(); });
@@ -2257,6 +2310,18 @@ if(mpWsUrl()) mpConnect();
 window.__agcState=function(){ return {x:S.pos.x,y:S.pos.y,z:S.pos.z,mode:S.mode,hp:S.hp}; };
 window.__agcProps=function(){ var t=performance.now()/1000; return {cars:driveCars.map(function(c){return {road:c.road,s:+c.s.toFixed(1),spd:+c.spd.toFixed(2),x:+c.col.x.toFixed(1),z:+c.col.z.toFixed(1)};}), lights:lightHeads.map(function(h){return h.phase+':'+lightState(h.phase,t);}), excY:+excavator.upper.rotation.y.toFixed(2)}; };
 window.__agcTeleport=function(x,z,yaw){ S.pos.set(x,1.7,z); S.yaw=yaw; S.pitch=-.05; };
+window.__agcHandleOf=async function(addr){
+  var data='0xc50a1514'+addr.slice(2).toLowerCase().padStart(64,'0');
+  var rpcs=['https://bsc.publicnode.com','https://bsc-dataseed.binance.org','https://bsc-rpc.publicnode.com'];
+  for(var i=0;i<rpcs.length;i++){
+    try{
+      var r=await fetch(rpcs[i],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_call',params:[{to:AGENT_REGISTRY,data:data},'latest']})});
+      var j=await r.json(); if(j&&j.result) return decodeAbiString(j.result||'');
+    }catch(e){}
+  }
+  return null;
+};
+window.__agcGate=function(){ return {agent:W.agent, balance:W.balanceWei==null?null:W.balanceWei.toString(), passed:gatePassed()}; };
 window.__agcLogic=function(){ var sC=CAR_LS+CAR_TURN+(CAR_Z1-25); var loc=carLocal(sC); var locA=carLocal(10); return {segC:loc.seg, zC:+loc.z.toFixed(1), xC:+loc.x.toFixed(2), segA:locA.seg, ns3:lightState('NS',3), ns10:lightState('NS',10), ew3:lightState('EW',3), ew10:lightState('EW',10), stopAt25Red:(loc.seg==='C'&&loc.z>21.6&&loc.z<28&&lightState('NS',10)!=='g')}; };
 window.__agcCarAhead=function(i){ var dc=driveCars[i]; var loc=carLocal(dc.s); var w0=carWorld(dc.road,loc.x,loc.z); var ry=w0.ry+loc.ry; return {x:w0.x+Math.sin(ry)*5, z:w0.z+Math.cos(ry)*5, spd:dc.spd}; };
 animate();
