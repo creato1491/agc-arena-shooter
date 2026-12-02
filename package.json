@@ -1,0 +1,17 @@
+{
+  "name": "agc-arena-shooter-multiplayer",
+  "version": "1.0.0",
+  "description": "AGC Arena Shooter — multiplayer score-race rooms server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "ethers": "^6.13.0"
+  }
+}

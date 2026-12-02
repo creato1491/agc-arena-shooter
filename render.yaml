@@ -1,0 +1,15 @@
+# Render blueprint for AGC Arena Shooter multiplayer.
+# In the Render dashboard: New > Blueprint > pick this repo, or create a
+# Web Service manually with the same settings (Runtime: Node,
+# Build Command: npm install, Start Command: node server.js).
+services:
+  - type: web
+    name: agc-arena-shooter
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
