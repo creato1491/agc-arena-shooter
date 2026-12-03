@@ -1261,8 +1261,8 @@ vi:{
   prizeTitle:'🏆 VÒNG GIẢI 1 — 2.500.000 AGC',
   prizeDates:'Vòng 1: {s} → {e} (15 ngày)',
   prizeTable:'Hạng 1: <b>1.000.000 AGC</b> · Hạng 2: <b>500.000</b> · Hạng 3: <b>300.000</b> · Hạng 4–10: <b>100.000</b> mỗi người',
-  prizeRules:'Chỉ tính phòng Agent ID. Mỗi Agent ID lấy trận điểm cao nhất, mỗi ví 1 giải. Điểm được máy chủ kiểm chứng (trận đủ 5 phút, điểm không vượt mức tối đa của trận). Giải trả bằng AGC trong 24 giờ sau khi vòng kết thúc, sau khi ban tổ chức rà soát.',
-  prizeStandingsT:'Bảng xếp hạng vòng giải (trực tiếp)',
+  prizeRules:'Chỉ tính phòng Agent ID. Mỗi Agent ID lấy trận điểm cao nhất, mỗi ví 1 giải. Điểm được máy chủ kiểm chứng (trận đủ 5 phút, điểm không vượt mức tối đa của trận). Giải trả bằng AGC trong 24 giờ sau khi vòng kết thúc, sau khi ban tổ chức rà soát. Hai agent của ban tổ chức (creato.ai, luonghoa9x.ai) chơi cho vui và không nhận giải; giải chuyển cho người đủ điều kiện xếp sau.',
+  prizeStandingsT:'Bảng xếp hạng vòng giải (trực tiếp)', prizeOrganizer:'Ban tổ chức',
   prizeEmpty:'Chưa có kết quả hợp lệ. Vào phòng Agent ID đấu trận đầu tiên đi!',
   prizePlayers:'{n} người chơi đã có kết quả hợp lệ',
   prizeFull:'Xem trang giải thưởng đầy đủ',
@@ -1352,8 +1352,8 @@ en:{
   prizeTitle:'🏆 PRIZE ROUND 1 — 2,500,000 AGC',
   prizeDates:'Round 1: {s} → {e} (15 days)',
   prizeTable:'1st: <b>1,000,000 AGC</b> · 2nd: <b>500,000</b> · 3rd: <b>300,000</b> · 4th–10th: <b>100,000</b> each',
-  prizeRules:'Agent ID rooms only. Each Agent ID counts its best single match; one prize per wallet. Scores are server-validated (full 5-minute matches; score cannot exceed the match maximum). Prizes are paid in AGC within 24 hours after the round ends, after organizer review.',
-  prizeStandingsT:'Prize standings (live)',
+  prizeRules:'Agent ID rooms only. Each Agent ID counts its best single match; one prize per wallet. Scores are server-validated (full 5-minute matches; score cannot exceed the match maximum). Prizes are paid in AGC within 24 hours after the round ends, after organizer review. Organizer agents (creato.ai, luonghoa9x.ai) play for fun and are not eligible for prizes; prizes pass to the next eligible players.',
+  prizeStandingsT:'Prize standings (live)', prizeOrganizer:'Organizer',
   prizeEmpty:'No valid results yet. Play the first Agent ID room match!',
   prizePlayers:'{n} players with a valid result',
   prizeFull:'Full prize page',
@@ -1443,8 +1443,8 @@ zh:{
   prizeTitle:'🏆 第 1 轮奖金赛 — 2,500,000 AGC',
   prizeDates:'第 1 轮：{s} → {e}（15 天）',
   prizeTable:'第 1 名：<b>1,000,000 AGC</b> · 第 2 名：<b>500,000</b> · 第 3 名：<b>300,000</b> · 第 4–10 名：每人 <b>100,000</b>',
-  prizeRules:'仅计算 Agent ID 房间。每个 Agent ID 取单场最高分；每个钱包一份奖。分数经服务器验证（须打满 5 分钟；分数不得超过该场上限）。奖金在轮次结束后 24 小时内以 AGC 发放（经主办方审核）。',
-  prizeStandingsT:'奖金排名（实时）',
+  prizeRules:'仅计算 Agent ID 房间。每个 Agent ID 取单场最高分；每个钱包一份奖。分数经服务器验证（须打满 5 分钟；分数不得超过该场上限）。奖金在轮次结束后 24 小时内以 AGC 发放（经主办方审核）。主办方的两个 Agent（creato.ai、luonghoa9x.ai）仅为娱乐参赛，不领取奖金；奖金顺延给下一位符合资格的玩家。',
+  prizeStandingsT:'奖金排名（实时）', prizeOrganizer:'主办方',
   prizeEmpty:'暂无有效成绩。来打第一场 Agent ID 房间比赛吧！',
   prizePlayers:'{n} 名玩家已有有效成绩',
   prizeFull:'完整奖金页面',
@@ -1487,6 +1487,7 @@ function renderPrizes(){
   } else {
     box.innerHTML=rows.map(function(r){
       var name=r.handle||((r.address||'').slice(0,6)+'…'+(r.address||'').slice(-4));
+      if(r.organizer) name+=' ('+T('prizeOrganizer')+')';
       return '<div class="prizeRow"><span class="rk">#'+r.rank+'</span><span class="hn">'+name+'</span>'
         +'<span class="mpScore">'+r.bestScore+'</span><span class="mpKills">☠ '+r.kills+'</span>'
         +'<span class="pz">'+Number(r.prize).toLocaleString()+' AGC</span></div>';

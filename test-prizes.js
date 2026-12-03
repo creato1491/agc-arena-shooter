@@ -12,6 +12,7 @@
  *  (f) /prizes.json shape + prize amounts + 15-day round
  *  (g) winners fetch merged after restart (results restored from GitHub)
  *  (h) short match rejected under the default 240s minimum duration
+ *  (i) organizer agents: recorded + flagged, prize 0, prizes pass down
  * Matches are shortened via MATCH_MS + PRIZE_MIN_DURATION_SEC=0 on the
  * main test server; (h) uses a separate server with the real default.
  */
@@ -24,6 +25,7 @@ const { Wallet } = require('./agent-client/node_modules/ethers');
 const PORT = 3495;
 const PORT_WIN = 3499;   // out-of-window server
 const PORT_DUR = 3501;   // default-duration server
+const PORT_ORG = 3503;   // organizer-rule server
 const RPC_PORT = 3496;
 const GH_PORT = 3497;
 const WIN_PORT = 3498;
@@ -377,6 +379,36 @@ const GH_ENV = {
     pDur.participants === 0 && srvDur.logBuf.includes('short_match'));
   cD.ws.close();
   srvDur.kill();
+  await sleep(700);
+
+  /* (i) organizer rule: A is an organizer with the top score ->
+         prize 0 + organizer flag; B (next eligible) gets 1,000,000 */
+  const srvOrg = spawnServer(PORT_ORG, {
+    PRIZE_ROUND_START: ROUND_START, PRIZE_ROUND_DAYS: '15', PRIZE_MIN_DURATION_SEC: '0',
+    ORGANIZER_ADDRESSES: walletA.address, // mixed-case on purpose
+  });
+  await sleep(1200);
+  const cOA = await joinPublicAgc(PORT_ORG, walletA, 'PrizeAlpha');
+  await playMatch(cOA, 270, 2, 1);
+  cOA.ws.close();
+  await sleep(600);
+  const cOB = await joinPublicAgc(PORT_ORG, walletB, 'PrizeBeta');
+  await playMatch(cOB, 135, 1, 1);
+  cOB.ws.close();
+  const pOrg = await prizes(`http://127.0.0.1:${PORT_ORG}`);
+  const orgRow = pOrg.standings.find((x) => x.address === walletA.address.toLowerCase());
+  const eligRow = pOrg.standings.find((x) => x.address === walletB.address.toLowerCase());
+  check('(i) organizer recorded with top score', !!(orgRow && orgRow.bestScore === 270));
+  check('(i) organizer flag present in JSON', !!(orgRow && orgRow.organizer === true));
+  check('(i) organizer prize is 0', !!(orgRow && orgRow.prize === 0));
+  check('(i) next eligible gets rank-1 prize 1,000,000',
+    !!(eligRow && eligRow.organizer === false && eligRow.prize === 1000000));
+  check('(i) participants counts both', pOrg.participants === 2);
+  const orgPage = await get(`http://127.0.0.1:${PORT_ORG}`, '/prizes');
+  check('(i) /prizes page notes organizer ineligibility',
+    orgPage.body.includes('not eligible') && orgPage.body.includes('(organizer)'));
+  srvOrg.kill();
+  await sleep(700);
 
   mockRpc.close();
   mockGh.close();

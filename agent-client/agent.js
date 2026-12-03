@@ -5,8 +5,12 @@
  * Plays the game headlessly through the official agent protocol
  * (see ../public/agent.md): connects over WebSocket, joins or creates a
  * room, simulates the seeded robot waves locally, and reports state
- * twice a second. Strategy: kite the nearest robot at 8-12 units,
- * shoot it down, collect its coins when ammo runs low.
+ * twice a second. Strategy: fixed-step simulation with projectile
+ * bullets aimed at predicted intercepts; engage the robot that can
+ * die soonest (in-flight bullets counted, so no wasted shots),
+ * sprint to close distance, kite outside attack range, route
+ * through dropped coins to sustain ammo, and pre-position for the
+ * next spawn while the field is clear.
  *
  * Usage:
  *   node agent.js --public agc --baw        (public Agent ID room, auto-start)
@@ -222,8 +226,39 @@ function wavePlan(seed, w){
   return plan;
 }
 const BOUND = 56.8, PLAYER_SPEED = 6.2, SPRINT = 8.4;
-const FIRE_MS = 170, BULLET_SPEED = 46, ATTACK_RANGE = 1.45;
+const FIRE_SEC = 0.170, BULLET_SPEED = 46, BULLET_LIFE = 1.6, HIT_R = 0.79;
+const ATTACK_RANGE = 1.45, PICKUP_R = 1.3, SIM_STEP = 0.005;
 
+/*
+ * Competitive-but-honest combat simulation.
+ *
+ * Everything below is derived from the published simulation spec
+ * (public/agent.md) and the browser game's own numbers:
+ *   - 170 ms fire cooldown (5.88 shots/s max), bullet speed 46 u/s,
+ *     bullet life 1.6 s, a hit registers when a bullet passes within
+ *     0.79 u of a robot center, robots have 3 HP.
+ *   - Player speed 6.2 u/s, sprint 8.4 u/s (Shift, unlimited).
+ *   - Robots run straight at the player's current position and attack
+ *     for 8 damage every 0.85 s at distance <= 1.45.
+ *   - Kill +100, non-kill hit +10, coin pickup +5 and +2 ammo;
+ *     3 coins drop at the kill position; wave clear +15 HP, +5 ammo.
+ *
+ * The simulation runs in fixed 5 ms substeps so the 170 ms fire
+ * cadence is exact (a 50 ms timer would quantize it to ~200 ms).
+ * Bullets are real projectiles aimed at the predicted intercept
+ * point of a moving robot; a hit only counts when the projectile
+ * actually passes within HIT_R of a robot center. Kills happen only
+ * after 3 landed hits, coins only when the player path reaches
+ * them, and the reported state is read straight from the sim.
+ *
+ * Strategy: engage the robot that can die soonest (accounting for
+ * bullets already in flight, so no shot is wasted on a doomed
+ * robot), sprint to close distance for short bullet flights, kite
+ * outside attack range, route through dropped coins to keep ammo
+ * flowing, and use spawn-plan knowledge (the seeded wave plan is
+ * part of the spec) to pre-position for the next spawn while the
+ * field is clear.
+ */
 class Sim {
   constructor(seed, startAtLocal, spawnIdx) {
     this.seed = seed;
@@ -234,24 +269,28 @@ class Sim {
     this.h = Math.atan2(this.x, this.z);
     this.hp = 100; this.ammo = 30; this.score = 0; this.kills = 0;
     this.alive = true;
-    this.wave = 0; this.robots = []; this.drops = []; this.pendingHits = [];
-    this.waveStartAt = 0; this.nextWaveAt = 0; this.lastShotAt = -1e9;
-    this.lastTickAt = 0;
+    this.wave = 0; this.robots = []; this.drops = []; this.bullets = [];
+    this.simTime = 0; this.lastShotAt = -1e9;
+    this.gapStartAt = null; this.nextWavePlan = null;
+    this.shotsFired = 0; this.shotsHit = 0; this.coinsCollected = 0;
     this.startWave(1, 0);
   }
   startWave(w, atSec) {
     this.wave = w;
-    this.waveStartAt = atSec;
+    this.gapStartAt = null;
     const base = 1.55 + Math.min(1.6, w * 0.14);
     this.robots = wavePlan(this.seed, w).map((p, i) => ({
+      id: w * 1000 + i,
       x: SPAWN_POINTS[p.pt][0] + p.jx, z: SPAWN_POINTS[p.pt][1] + p.jz,
       hp: 3, speed: base + p.sj, spawnAt: atSec + i * 0.65, atkCd: 0, active: false,
     }));
+    this.nextWavePlan = wavePlan(this.seed, w + 1);
   }
+  distTo(o) { return Math.hypot(o.x - this.x, o.z - this.z); }
   nearest(list) {
     let best = null, bd = Infinity;
     for (const r of list) {
-      const d = Math.hypot(r.x - this.x, r.z - this.z);
+      const d = this.distTo(r);
       if (d < bd) { bd = d; best = r; }
     }
     return { r: best, d: bd };
@@ -259,37 +298,154 @@ class Sim {
   moveToward(tx, tz, speed, dt) {
     const dx = tx - this.x, dz = tz - this.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.05) return;
+    if (d < 0.02) return;
     const step = Math.min(d, speed * dt);
     this.x += dx / d * step; this.z += dz / d * step;
     this.h = Math.atan2(dx, dz);
     this.x = Math.max(-BOUND, Math.min(BOUND, this.x));
     this.z = Math.max(-BOUND, Math.min(BOUND, this.z));
   }
-  tick(nowLocal) {
-    if (!this.alive) return;
-    const t = (nowLocal - this.t0) / 1000;
-    const dt = Math.min(0.1, Math.max(0.001, t - this.lastTickAt));
-    this.lastTickAt = t;
-    // activate spawns
-    for (const r of this.robots) if (!r.active && t >= r.spawnAt) r.active = true;
-    const active = this.robots.filter(r => r.active && r.hp > 0);
-    // resolve pending bullet hits
-    for (let i = this.pendingHits.length - 1; i >= 0; i--) {
-      const ph = this.pendingHits[i];
-      if (t >= ph.at) {
-        this.pendingHits.splice(i, 1);
-        const r = ph.robot;
-        if (r.hp > 0) {
+  moveAwayFrom(r, speed, dt) {
+    const dx = this.x - r.x, dz = this.z - r.z;
+    const d = Math.max(0.1, Math.hypot(dx, dz));
+    this.moveToward(this.x + dx / d * 12, this.z + dz / d * 12, speed, dt);
+  }
+  robotVel(r) {
+    const dx = this.x - r.x, dz = this.z - r.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= ATTACK_RANGE || d < 1e-6) return { vx: 0, vz: 0 };
+    return { vx: dx / d * r.speed, vz: dz / d * r.speed };
+  }
+  // Seconds until a bullet fired now reaches robot r (intercept with
+  // the robot's current velocity). Infinity when out of bullet range.
+  interceptTime(r) {
+    const { vx, vz } = this.robotVel(r);
+    const rx = r.x - this.x, rz = r.z - this.z;
+    const a = vx * vx + vz * vz - BULLET_SPEED * BULLET_SPEED;
+    const b = 2 * (rx * vx + rz * vz);
+    const c = rx * rx + rz * rz;
+    let t = Infinity;
+    if (Math.abs(a) < 1e-9) {
+      if (b < 0) t = -c / b;
+    } else {
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc);
+        const t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
+        t = Math.min(t1 > 0 ? t1 : Infinity, t2 > 0 ? t2 : Infinity);
+      }
+    }
+    return t <= BULLET_LIFE ? t : Infinity;
+  }
+  inboundOn(r) {
+    let n = 0;
+    for (const b of this.bullets) if (b.targetId === r.id) n++;
+    return n;
+  }
+  // Pick the robot that can die soonest: flight time plus the fire
+  // time still needed for its remaining (not already inbound) hits.
+  pickTarget(active) {
+    let best = null, bestKey = Infinity, bestFlight = Infinity;
+    for (const r of active) {
+      const effHp = r.hp - this.inboundOn(r);
+      if (effHp <= 0) continue; // already doomed — never waste a shot
+      const flight = this.interceptTime(r);
+      if (!Number.isFinite(flight)) continue;
+      const key = flight + (effHp - 1) * FIRE_SEC + this.distTo(r) * 0.001;
+      if (key < bestKey) { bestKey = key; best = r; bestFlight = flight; }
+    }
+    return { r: best, flight: bestFlight };
+  }
+  fireAt(r, flight) {
+    const { vx, vz } = this.robotVel(r);
+    const ax = r.x + vx * flight, az = r.z + vz * flight;
+    const dx = ax - this.x, dz = az - this.z;
+    const d = Math.max(1e-6, Math.hypot(dx, dz));
+    this.bullets.push({
+      x: this.x, z: this.z,
+      vx: dx / d * BULLET_SPEED, vz: dz / d * BULLET_SPEED,
+      life: BULLET_LIFE, targetId: r.id,
+    });
+    this.ammo--; this.shotsFired++;
+    this.lastShotAt = this.simTime;
+    this.h = Math.atan2(dx, dz);
+  }
+  stepBullets(dt) {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.life -= dt;
+      b.x += b.vx * dt; b.z += b.vz * dt;
+      let hit = false;
+      for (const r of this.robots) {
+        if (!r.active || r.hp <= 0) continue;
+        const ddx = b.x - r.x, ddz = b.z - r.z;
+        if (ddx * ddx + ddz * ddz < HIT_R * HIT_R) {
+          hit = true; this.shotsHit++;
           r.hp--;
           if (r.hp <= 0) {
             this.kills++; this.score += 100;
             for (let k = 0; k < 3; k++) this.drops.push({ x: r.x, z: r.z });
           } else this.score += 10;
+          break;
         }
       }
+      if (hit || b.life <= 0 || Math.abs(b.x) > 64 || Math.abs(b.z) > 64) {
+        this.bullets.splice(i, 1);
+      }
     }
-    // robots move / attack
+  }
+  nextSpawnPoint() {
+    // Next robot to spawn in the current wave, else first spawn of
+    // the next wave (used only for positioning while the field is
+    // clear — the seeded plan is part of the published spec).
+    for (const r of this.robots) {
+      if (!r.active && r.hp > 0) return { x: r.x, z: r.z };
+    }
+    if (this.nextWavePlan && this.nextWavePlan.length) {
+      const p = this.nextWavePlan[0];
+      return { x: SPAWN_POINTS[p.pt][0] + p.jx, z: SPAWN_POINTS[p.pt][1] + p.jz };
+    }
+    return null;
+  }
+  decideMove(active, target, dt) {
+    const near = this.nearest(active);
+    const coin = this.nearest(this.drops);
+    // Danger: a robot is about to enter attack range — kite away.
+    if (near.r && near.d < 3.2) { this.moveAwayFrom(near.r, SPRINT, dt); return; }
+    // No ammo: coins are the only way back into the fight.
+    if (this.ammo <= 0 && coin.r) { this.moveToward(coin.r.x, coin.r.z, SPRINT, dt); return; }
+    // Keep the ammo economy flowing: route to coins when the buffer
+    // is thin, when nothing can be shot right now, or when a coin
+    // is a short detour. Firing continues while moving.
+    const wantCoin = coin.r && (
+      this.ammo < 21 || !target.r || coin.d < 7 ||
+      (this.gapStartAt !== null && coin.d < 30));
+    if (wantCoin && (!near.r || near.d > 4.5)) {
+      this.moveToward(coin.r.x, coin.r.z, SPRINT, dt); return;
+    }
+    if (target.r) {
+      const d = this.distTo(target.r);
+      if (d > 16) this.moveToward(target.r.x, target.r.z, SPRINT, dt); // close in: shorter flights, coins drop near us
+      else if (d < 6) this.moveAwayFrom(target.r, SPRINT, dt); // keep out of attack range
+      else {
+        // Engagement band: hold ~10 u, drifting toward the next
+        // spawn area so the wave tail finishes fast.
+        const ns = this.nextSpawnPoint();
+        if (ns) this.moveToward(ns.x, ns.z, PLAYER_SPEED, dt);
+        else this.moveToward(target.r.x, target.r.z, PLAYER_SPEED, dt);
+      }
+      return;
+    }
+    // Nothing to shoot: collect coins, then pre-position.
+    if (coin.r) { this.moveToward(coin.r.x, coin.r.z, SPRINT, dt); return; }
+    const ns = this.nextSpawnPoint();
+    if (ns) this.moveToward(ns.x, ns.z, SPRINT, dt);
+  }
+  substep(dt) {
+    const t = this.simTime;
+    for (const r of this.robots) if (!r.active && t >= r.spawnAt) r.active = true;
+    const active = this.robots.filter(r => r.active && r.hp > 0);
+    // robots chase / attack
     for (const r of active) {
       const dx = this.x - r.x, dz = this.z - r.z;
       const d = Math.hypot(dx, dz);
@@ -302,47 +458,39 @@ class Sim {
       }
     }
     if (this.hp <= 0) { this.hp = 0; this.alive = false; return; }
-    // decide movement: collect coins when low on ammo or field is clear
-    const near = this.nearest(active);
-    const nearDrop = this.nearest(this.drops);
-    let moved = false;
-    if (nearDrop.r && (this.ammo < 15 || !near.r || near.d > 14)) {
-      this.moveToward(nearDrop.r.x, nearDrop.r.z, SPRINT, dt); moved = true;
-    }
-    if (!moved && near.r) {
-      if (near.d < 7) { // back away, sprint
-        const dx = this.x - near.r.x, dz = this.z - near.r.z;
-        const d = Math.max(0.1, Math.hypot(dx, dz));
-        this.moveToward(this.x + dx / d * 10, this.z + dz / d * 10, SPRINT, dt);
-      } else if (near.d > 12) {
-        this.moveToward(near.r.x, near.r.z, PLAYER_SPEED, dt);
-      } else { // strafe circle at fighting range
-        const a = Math.atan2(this.x - near.r.x, this.z - near.r.z) + dt * 0.9;
-        this.moveToward(near.r.x + Math.sin(a) * 9.5, near.r.z + Math.cos(a) * 9.5, PLAYER_SPEED, dt);
+    this.stepBullets(dt);
+    const target = this.pickTarget(active);
+    this.decideMove(active, target, dt);
+    // collect coins the path actually reaches
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      if (this.distTo(this.drops[i]) <= PICKUP_R) {
+        this.drops.splice(i, 1); this.ammo += 2; this.score += 5; this.coinsCollected++;
       }
     }
-    // collect drops
-    for (let i = this.drops.length - 1; i >= 0; i--) {
-      const d = Math.hypot(this.drops[i].x - this.x, this.drops[i].z - this.z);
-      if (d * d < 1.7) { this.drops.splice(i, 1); this.ammo += 2; this.score += 5; }
+    // fire at the exact 170 ms cadence, only at a hittable target
+    if (target.r && this.ammo > 0 && (t - this.lastShotAt) >= FIRE_SEC - 1e-9) {
+      this.fireAt(target.r, target.flight);
     }
-    // shoot nearest in range
-    if (near.r && near.d <= 34 && this.ammo > 0 && (t * 1000 - this.lastShotAt) >= FIRE_MS) {
-      this.lastShotAt = t * 1000;
-      this.ammo--;
-      this.h = Math.atan2(near.r.x - this.x, near.r.z - this.z);
-      this.pendingHits.push({ robot: near.r, at: t + near.d / BULLET_SPEED });
-    }
-    // wave clear?
-    if (this.robots.every(r => r.hp <= 0) && t > this.waveStartAt + 0.5) {
-      if (!this.nextWaveAt) this.nextWaveAt = t + 2.2;
-      if (t >= this.nextWaveAt) {
-        this.nextWaveAt = 0;
+    // wave clear -> 2.2 s gap (coins + pre-position), then next wave
+    if (this.robots.every(r => r.hp <= 0)) {
+      if (this.gapStartAt === null) this.gapStartAt = t;
+      if (t >= this.gapStartAt + 2.2) {
         this.hp = Math.min(100, this.hp + 15);
         this.ammo += 5;
         this.startWave(this.wave + 1, t);
       }
-    } else this.nextWaveAt = 0;
+    } else this.gapStartAt = null;
+    this.simTime += dt;
+  }
+  tick(nowLocal) {
+    if (!this.alive) return;
+    const t = (nowLocal - this.t0) / 1000;
+    if (t <= this.simTime) return;
+    // Fixed-step catch-up: exact fire cadence regardless of timer
+    // jitter. Cap the catch-up so a stalled process cannot spiral.
+    let steps = Math.ceil((t - this.simTime) / SIM_STEP);
+    if (steps > 4000) steps = 4000;
+    for (let i = 0; i < steps && this.alive; i++) this.substep(SIM_STEP);
   }
   state() {
     return {

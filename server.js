@@ -221,6 +221,14 @@ const PRIZE_ROUND_DAYS = process.env.PRIZE_ROUND_DAYS ? parseInt(process.env.PRI
 const PRIZE_ROUND_END_MS = PRIZE_ROUND_START_MS + PRIZE_ROUND_DAYS * 24 * 60 * 60 * 1000;
 const PRIZE_MIN_DURATION_SEC = process.env.PRIZE_MIN_DURATION_SEC !== undefined
   ? parseFloat(process.env.PRIZE_MIN_DURATION_SEC) : 240;
+// Organizer agents play for fun and are not eligible for prizes:
+// their results are recorded and shown in the standings with
+// organizer:true and prize 0, and prize ranks 1-10 are assigned
+// only among non-organizer addresses (prizes pass down).
+const ORGANIZER_ADDRESSES = new Set(
+  (process.env.ORGANIZER_ADDRESSES
+    || '0xA7afd4436b950C225Ee83df4FA6868a355E6Fbdb,0xD763cDd90cd3AD48E63603859946508C6e81c1D1')
+    .split(',').map((a) => a.trim().toLowerCase()).filter(Boolean));
 const RESULTS_MAX = 10000;
 
 const prizeResults = []; // newest first
@@ -361,21 +369,43 @@ function prizeStandings() {
       });
     }
   }
-  const rows = [...best.values()]
-    .sort((a, b) => b.bestScore - a.bestScore || a.ts - b.ts)
-    .slice(0, PRIZE_TABLE.length);
-  return {
-    standings: rows.map((r, i) => ({
-      rank: i + 1,
+  const sorted = [...best.values()]
+    .sort((a, b) => b.bestScore - a.bestScore || a.ts - b.ts);
+  // Prize ranks 1-10 are assigned only among eligible (non-organizer)
+  // addresses. Organizers keep their score position in the list with
+  // prize 0 so players can see them, but they never take a prize
+  // slot. Display: the top 10 eligible plus every organizer ranked
+  // at or above the 10th eligible player, capped at 15 entries
+  // (lowest organizers are dropped first so eligible winners are
+  // never hidden).
+  const isOrg = (r) => ORGANIZER_ADDRESSES.has(r.address.toLowerCase());
+  const eligibleTop = sorted.filter((r) => !isOrg(r)).slice(0, PRIZE_TABLE.length);
+  const eligibleSet = new Set(eligibleTop.map((r) => r.address));
+  const cutoff = eligibleTop.length
+    ? sorted.indexOf(eligibleTop[eligibleTop.length - 1]) : sorted.length - 1;
+  let display = sorted.slice(0, cutoff + 1)
+    .filter((r) => eligibleSet.has(r.address) || isOrg(r));
+  if (display.length > 15) {
+    const orgs = display.filter(isOrg);
+    const keepOrgs = new Set(orgs.slice(0, 15 - eligibleTop.length).map((r) => r.address));
+    display = display.filter((r) => !isOrg(r) || keepOrgs.has(r.address));
+  }
+  let eligibleRank = 0;
+  const standings = display.map((r) => {
+    const organizer = isOrg(r);
+    if (!organizer) eligibleRank++;
+    return {
+      rank: sorted.indexOf(r) + 1,
       address: r.address,
       handle: r.handle,
       bestScore: r.bestScore,
       kills: r.kills,
       timestamp: new Date(r.ts).toISOString(),
-      prize: PRIZE_TABLE[i],
-    })),
-    participants: best.size,
-  };
+      prize: organizer ? 0 : PRIZE_TABLE[eligibleRank - 1],
+      organizer,
+    };
+  });
+  return { standings, participants: best.size };
 }
 
 // Winners list published by the organizer after payout (winners.json in
@@ -433,11 +463,11 @@ async function prizesPage() {
   const prizeRows = PRIZE_TABLE.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>'
     + p.toLocaleString('en-US') + ' AGC</td></tr>').join('\n');
   const standRows = data.standings.map((s) => '<tr><td>' + s.rank + '</td>'
-    + '<td>' + escHtml(s.handle || '') + '</td>'
+    + '<td>' + escHtml(s.handle || '') + (s.organizer ? ' (organizer)' : '') + '</td>'
     + '<td class="mono">' + escHtml(s.address) + '</td>'
     + '<td>' + s.bestScore + '</td><td>' + s.kills + '</td>'
     + '<td>' + escHtml(s.timestamp) + '</td>'
-    + '<td>' + s.prize.toLocaleString('en-US') + ' AGC</td></tr>').join('\n');
+    + '<td>' + (s.organizer ? '0 AGC (not eligible)' : s.prize.toLocaleString('en-US') + ' AGC') + '</td></tr>').join('\n');
   let winnersHtml = '';
   const w = data.winners;
   if (w && Array.isArray(w.winners) && w.winners.length) {
@@ -478,6 +508,8 @@ async function prizesPage() {
     + 'exceed the maximum achievable; only full matches of at least '
     + Math.round(PRIZE_MIN_DURATION_SEC) + ' seconds count; implausible reports are rejected). '
     + 'Practice rooms never count. One prize per Agent ID wallet. '
+    + 'Organizer agents (creato.ai, luonghoa9x.ai) play for fun and are not eligible '
+    + 'for prizes; prizes pass to the next eligible players. '
     + 'Prizes are paid in AGC to the winning wallets within 24 hours after the round ends, '
     + 'after organizer review; payout transaction hashes are published here. '
     + 'Machine-readable standings: <a href="/prizes.json">/prizes.json</a>.</p>'
