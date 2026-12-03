@@ -13,3 +13,14 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Participant-list mirror on GitHub (see README "Participant
+      # persistence"). Render prompts for the token value; edit the
+      # repo value if your mirror repo differs.
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPO
+        value: "creato1491/agc-arena-participants"
+      - key: GITHUB_PATH
+        value: "participants.json"
+      - key: GITHUB_BRANCH
+        value: "main"

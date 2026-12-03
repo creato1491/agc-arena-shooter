@@ -13,6 +13,16 @@
  *     The player's display name in AGC rooms is their Agent ID handle
  *     (e.g. "creato.ai"). AI agents play through the same protocol —
  *     see public/agent.md and agent-client/.
+ *   - public rooms (codes PUBLIC / AGENTP): always-open shared rooms.
+ *     Anyone joins with {t:'public'} — no code needed. Matches auto-start
+ *     after a short grace (even solo) and auto-rematch; new players may
+ *     drop into a live match. Usage counters at GET /stats.
+ *
+ * Verified Agent ID room joins are published for participation auditing:
+ * GET /participants.json (and a readable page at GET /participants) list
+ * each join's address, Agent ID handle, room, timestamp and the
+ * personal_sign join signature, so anyone can verify participation by
+ * recovering the signer from the message + signature.
  *
  * Matches are score races: the server picks a seed, every client derives the
  * same robot spawn sequences from it, clients report score/kills/position
@@ -20,7 +30,10 @@
  *
  * All state (rooms + all-time leaderboards) is in memory. On Render's free
  * tier the service sleeps after ~15 idle minutes; leaderboards reset on
- * restart. That is an accepted v1 limitation (documented in README).
+ * restart. That is an accepted v1 limitation (documented in README). The
+ * participant list is the exception: when GITHUB_TOKEN + GITHUB_REPO are
+ * set it is mirrored to a public GitHub repo file and restored on boot
+ * (see "Participant persistence" below).
  */
 
 const http = require('http');
@@ -53,6 +66,11 @@ const BSC_RPCS = process.env.BSC_RPC_URLS
   ];
 
 const MAX_PLAYERS = 8;
+// Public rooms: always-open shared rooms anyone can drop into without a
+// code. Matches auto-start (and auto-rematch) so a lone visitor still plays.
+const PUBLIC_CODES = { practice: 'PUBLIC', agc: 'AGENTP' };
+const PUBLIC_AUTO_START_MS = process.env.PUBLIC_AUTO_START_MS ? parseInt(process.env.PUBLIC_AUTO_START_MS, 10) : 12000;
+const PUBLIC_REMATCH_MS = process.env.PUBLIC_REMATCH_MS ? parseInt(process.env.PUBLIC_REMATCH_MS, 10) : 20000;
 const MATCH_MS = process.env.MATCH_MS ? parseInt(process.env.MATCH_MS, 10) : 5 * 60 * 1000;
 const COUNTDOWN_MS = 3000;
 const TICK_MS = 500;
@@ -89,6 +107,21 @@ const httpServer = http.createServer((req, res) => {
   if (url === '/leaderboard') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(leaderboardPayload()));
+    return;
+  }
+  if (url === '/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(statsPayload()));
+    return;
+  }
+  if (url === '/participants.json') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(participantsPayload()));
+    return;
+  }
+  if (url === '/participants') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(participantsPage());
     return;
   }
   const rel = url === '/' ? 'index.html' : url.replace(/^\/+/, '');
@@ -325,8 +358,380 @@ function roomPayload(room) {
     type: room.type,
     status: room.status,
     hostId: room.hostId,
+    public: !!room.public,
+    autoStartAt: room.autoStartAt || null,
+    now: Date.now(),
     players: [...room.players.values()].map(publicPlayer),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Usage stats (in memory; resets when the free host restarts)        */
+/* ------------------------------------------------------------------ */
+
+const stats = {
+  agentsSeen: new Set(),   // unique wallet addresses that entered AGC rooms
+  practiceSeen: new Set(), // unique display names that entered practice rooms
+  joins: 0,
+  matches: 0,
+  since: new Date().toISOString(),
+};
+
+function noteJoin(room, player) {
+  stats.joins++;
+  if (room.type === 'agc' && player.addr) stats.agentsSeen.add(player.addr);
+  else if (player.name) stats.practiceSeen.add(player.name);
+}
+
+function statsPayload() {
+  let playersNow = 0;
+  for (const room of rooms.values()) {
+    for (const p of room.players.values()) if (p.connected) playersNow++;
+  }
+  return {
+    uniqueAgents: stats.agentsSeen.size,
+    uniquePracticeNames: stats.practiceSeen.size,
+    joins: stats.joins,
+    matches: stats.matches,
+    playersNow,
+    since: stats.since,
+    note: 'in-memory counters; reset when the server restarts',
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Participant verification list (Agent ID room joins)                 */
+/*   Every verified AGC-room join records its personal_sign join       */
+/*   signature so participation can be audited publicly: recover the   */
+/*   signer from `message` + `signature` and compare with `address`.  */
+/*   Newest first, capped. Mirrored to GitHub when configured (see    */
+/*   "Participant persistence" below); in-memory only otherwise.      */
+/* ------------------------------------------------------------------ */
+
+const PARTICIPANTS_MAX = 5000;
+const participants = []; // newest first
+const participantKeys = new Set();
+
+function recordParticipant(addr, agent, code, sig) {
+  if (!addr || !sig || typeof sig !== 'string') return;
+  const address = String(addr).toLowerCase();
+  const key = address + '|' + code + '|' + sig.toLowerCase();
+  if (participantKeys.has(key)) return;
+  participantKeys.add(key);
+  participants.unshift({
+    address,
+    handle: agent || null,
+    roomCode: code,
+    message: signMessageFor(code),
+    signature: sig,
+    timestamp: new Date().toISOString(),
+  });
+  while (participants.length > PARTICIPANTS_MAX) {
+    const dropped = participants.pop();
+    participantKeys.delete(dropped.address + '|' + dropped.roomCode + '|' + dropped.signature.toLowerCase());
+  }
+  markParticipantsDirty();
+}
+
+function participantsPayload() {
+  return {
+    project: 'AGC Arena Shooter',
+    updatedAt: new Date().toISOString(),
+    count: participants.length,
+    persisted: ghEnabled,
+    source: ghEnabled ? ghRawUrl() : null,
+    participants,
+  };
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function truncSig(sig) {
+  const s = String(sig || '');
+  return s.length > 20 ? s.slice(0, 10) + '…' + s.slice(-6) : s;
+}
+
+function participantsPage() {
+  const rows = participants.map((p) => '<tr>'
+    + '<td class="mono">' + escHtml(p.address) + '</td>'
+    + '<td>' + escHtml(p.handle || '') + '</td>'
+    + '<td>' + escHtml(p.roomCode) + '</td>'
+    + '<td>' + escHtml(p.timestamp) + '</td>'
+    + '<td class="mono" title="' + escHtml(p.signature) + '">' + escHtml(truncSig(p.signature)) + '</td>'
+    + '</tr>').join('\n');
+  return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>AGC Arena Shooter — Participants</title>'
+    + '<style>body{font-family:system-ui,sans-serif;background:#0e1622;color:#e8eef4;margin:24px;line-height:1.5}'
+    + 'a{color:#f5c542}table{border-collapse:collapse;width:100%;font-size:13px}'
+    + 'th,td{border:1px solid #2a3a4d;padding:6px 8px;text-align:left;vertical-align:top}'
+    + 'th{background:#16233a}.mono{font-family:ui-monospace,monospace;word-break:break-all}'
+    + '.note{max-width:900px;color:#b9c6d4}h1{font-size:22px}</style></head><body>'
+    + '<h1>AGC Arena Shooter — Participant verification list</h1>'
+    + '<p class="note">Danh sách người tham gia phòng Agent ID / Agent ID room participants, newest first. '
+    + 'Each entry is a verified room join: the player signed the message '
+    + '<code>AGC Arena Shooter — join room &lt;CODE&gt;</code> with personal_sign (EIP-191), '
+    + 'and the server checked the signature, the wallet\'s Agent ID, and its AGC balance (≥ 100,000 AGC) at join time. '
+    + 'To verify an entry, recover the signer address from the message + signature and compare it with the listed address. '
+    + 'Hover a signature to see it in full. Machine-readable list: <a href="/participants.json">/participants.json</a>. '
+    + (ghEnabled
+      ? 'The list is mirrored to a public GitHub file and restored on restart: <a href="' + escHtml(ghRawUrl()) + '">' + escHtml(ghRawUrl()) + '</a>.</p>'
+      : 'The list is kept in server memory and resets when the server restarts.</p>')
+    + '<p>Count: ' + participants.length + ' · Updated: ' + escHtml(new Date().toISOString()) + '</p>'
+    + '<table><thead><tr><th>Address</th><th>Agent ID</th><th>Room</th><th>Time (UTC)</th><th>Join signature</th></tr></thead>'
+    + '<tbody>' + (rows || '<tr><td colspan="5">No verified Agent ID room joins yet.</td></tr>') + '</tbody></table>'
+    + '<p class="note"><a href="/">← Back to the game</a></p>'
+    + '</body></html>';
+}
+
+/* ------------------------------------------------------------------ */
+/* Participant persistence (GitHub mirror)                             */
+/*   Render's free tier wipes in-memory state on sleep/restart, so    */
+/*   the participant list is mirrored to a public GitHub repo file    */
+/*   and restored on boot. Configured via env vars:                    */
+/*     GITHUB_TOKEN  fine-grained PAT, Contents read/write on ONE repo */
+/*     GITHUB_REPO   "owner/repo"                                      */
+/*     GITHUB_PATH   file path in the repo (default participants.json) */
+/*     GITHUB_BRANCH branch (default main)                             */
+/*     GITHUB_API_BASE API base override (default api.github.com;      */
+/*                   used by tests to point at a local mock)           */
+/*   Without GITHUB_TOKEN + GITHUB_REPO the list stays in memory      */
+/*   only, exactly as before. GitHub errors never crash the server.   */
+/* ------------------------------------------------------------------ */
+
+const GH_TOKEN = process.env.GITHUB_TOKEN || '';
+const GH_REPO = process.env.GITHUB_REPO || '';
+const GH_PATH = process.env.GITHUB_PATH || 'participants.json';
+const GH_BRANCH = process.env.GITHUB_BRANCH || 'main';
+const GH_API_BASE = (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, '');
+const GH_DEBOUNCE_MS = process.env.GITHUB_SYNC_DEBOUNCE_MS ? parseInt(process.env.GITHUB_SYNC_DEBOUNCE_MS, 10) : 30000;
+const GH_MAX_WAIT_MS = process.env.GITHUB_SYNC_MAX_WAIT_MS ? parseInt(process.env.GITHUB_SYNC_MAX_WAIT_MS, 10) : 5 * 60 * 1000;
+const ghEnabled = !!(GH_TOKEN && GH_REPO);
+
+let ghSha = null;          // blob sha of the mirrored file, once known
+let ghLoaded = false;      // initial boot load finished (sync waits for it)
+let ghDirty = false;       // memory has entries not yet mirrored
+let ghFirstDirtyAt = 0;    // when the current dirty streak began
+let ghSyncTimer = null;
+let ghSyncInFlight = false;
+
+function ghRawUrl() {
+  return 'https://raw.githubusercontent.com/' + GH_REPO + '/' + GH_BRANCH + '/' + GH_PATH;
+}
+
+function ghContentsUrl() {
+  const repoPath = GH_REPO.split('/').map(encodeURIComponent).join('/');
+  const filePath = GH_PATH.split('/').map(encodeURIComponent).join('/');
+  return GH_API_BASE + '/repos/' + repoPath + '/contents/' + filePath;
+}
+
+function participantKey(p) {
+  return String(p.address).toLowerCase() + '|' + p.roomCode + '|' + String(p.signature).toLowerCase();
+}
+
+function normalizeParticipant(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.address !== 'string' || typeof raw.roomCode !== 'string' || typeof raw.signature !== 'string') return null;
+  if (!raw.address || !raw.roomCode || !raw.signature) return null;
+  return {
+    address: raw.address.toLowerCase(),
+    handle: typeof raw.handle === 'string' ? raw.handle : null,
+    roomCode: raw.roomCode,
+    message: typeof raw.message === 'string' ? raw.message : signMessageFor(raw.roomCode),
+    signature: raw.signature,
+    timestamp: typeof raw.timestamp === 'string' ? raw.timestamp : new Date(0).toISOString(),
+  };
+}
+
+// Union-merge entries into the in-memory list (dedupe by
+// address+roomCode+signature), newest first, capped. Returns how many
+// entries were new.
+function mergeParticipants(incoming) {
+  let added = 0;
+  for (const raw of incoming || []) {
+    const p = normalizeParticipant(raw);
+    if (!p) continue;
+    const key = participantKey(p);
+    if (participantKeys.has(key)) continue;
+    participantKeys.add(key);
+    participants.push(p);
+    added++;
+  }
+  if (added > 0) {
+    participants.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
+    while (participants.length > PARTICIPANTS_MAX) {
+      const dropped = participants.pop();
+      participantKeys.delete(participantKey(dropped));
+    }
+  }
+  return added;
+}
+
+async function ghRequest(method, url, bodyObj) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const res = await fetch(url, {
+      method,
+      signal: ctrl.signal,
+      headers: {
+        'Authorization': 'Bearer ' + GH_TOKEN,
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'agc-arena-shooter',
+        ...(bodyObj ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: bodyObj ? JSON.stringify(bodyObj) : undefined,
+    });
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* non-JSON body */ }
+    return { status: res.status, json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// GET the mirrored file. Returns {sha, entries} or null when the file
+// does not exist yet (404). Throws on other failures.
+async function ghFetchFile() {
+  const { status, json } = await ghRequest('GET', ghContentsUrl() + '?ref=' + encodeURIComponent(GH_BRANCH));
+  if (status === 404) return null;
+  if (status !== 200 || !json || typeof json.content !== 'string') {
+    throw new Error('GitHub GET failed: HTTP ' + status);
+  }
+  const text = Buffer.from(json.content.replace(/\s/g, ''), 'base64').toString('utf8');
+  const data = JSON.parse(text);
+  if (!data || !Array.isArray(data.participants)) throw new Error('GitHub file has unexpected shape');
+  return { sha: json.sha || null, entries: data.participants };
+}
+
+async function ghLoad() {
+  try {
+    const remote = await ghFetchFile();
+    if (remote) {
+      ghSha = remote.sha;
+      const remoteKeys = new Set(remote.entries.map((e) => {
+        const n = normalizeParticipant(e);
+        return n ? participantKey(n) : null;
+      }).filter(Boolean));
+      const added = mergeParticipants(remote.entries);
+      // Entries recorded locally before the load finished are not in
+      // the remote file yet — they still need mirroring.
+      const localOnly = participants.some((p) => !remoteKeys.has(participantKey(p)));
+      if (localOnly) markParticipantsDirty();
+      console.log('[participants] restored ' + added + ' entries from GitHub (' + GH_REPO + '/' + GH_PATH + '), total ' + participants.length);
+    } else {
+      console.log('[participants] no mirrored file yet on GitHub (' + GH_REPO + '/' + GH_PATH + '); starting empty');
+      if (participants.length > 0) markParticipantsDirty();
+    }
+  } catch (e) {
+    console.warn('[participants] GitHub restore failed (continuing in-memory):', e.message);
+  } finally {
+    ghLoaded = true;
+    if (ghDirty) scheduleGhFlush();
+  }
+}
+
+async function ghPutOnce() {
+  const payload = {
+    project: 'AGC Arena Shooter',
+    updatedAt: new Date().toISOString(),
+    count: participants.length,
+    participants,
+  };
+  const body = {
+    message: 'participants: ' + participants.length + ' entries ' + payload.updatedAt,
+    content: Buffer.from(JSON.stringify(payload, null, 2), 'utf8').toString('base64'),
+    branch: GH_BRANCH,
+  };
+  if (ghSha) body.sha = ghSha;
+  const { status, json } = await ghRequest('PUT', ghContentsUrl(), body);
+  if (status === 200 || status === 201) {
+    if (json && json.content && json.content.sha) ghSha = json.content.sha;
+    return 'ok';
+  }
+  if (status === 409) return 'conflict';
+  throw new Error('GitHub PUT failed: HTTP ' + status);
+}
+
+async function ghSync() {
+  if (!ghEnabled || ghSyncInFlight || !ghDirty) return;
+  if (!ghLoaded) { scheduleGhFlush(); return; }
+  ghSyncInFlight = true;
+  try {
+    let result = await ghPutOnce();
+    if (result === 'conflict') {
+      // Someone else updated the file: re-read, merge (union), retry once.
+      const remote = await ghFetchFile();
+      if (remote) {
+        ghSha = remote.sha;
+        mergeParticipants(remote.entries);
+      } else {
+        ghSha = null;
+      }
+      result = await ghPutOnce();
+      if (result === 'conflict') throw new Error('GitHub PUT conflict again after merge');
+    }
+    ghDirty = false;
+    ghFirstDirtyAt = 0;
+    console.log('[participants] mirrored ' + participants.length + ' entries to GitHub (' + GH_REPO + '/' + GH_PATH + ')');
+  } catch (e) {
+    console.warn('[participants] GitHub sync failed (will retry):', e.message);
+    scheduleGhFlush();
+  } finally {
+    ghSyncInFlight = false;
+    if (ghDirty) scheduleGhFlush();
+  }
+}
+
+function scheduleGhFlush() {
+  if (!ghEnabled || ghSyncTimer) return;
+  const now = Date.now();
+  const maxWaitLeft = ghFirstDirtyAt ? Math.max(0, ghFirstDirtyAt + GH_MAX_WAIT_MS - now) : GH_DEBOUNCE_MS;
+  const delay = Math.min(GH_DEBOUNCE_MS, maxWaitLeft);
+  ghSyncTimer = setTimeout(() => {
+    ghSyncTimer = null;
+    ghSync().catch((e) => console.warn('[participants] GitHub sync error:', e.message));
+  }, delay);
+  if (ghSyncTimer.unref) ghSyncTimer.unref();
+}
+
+function markParticipantsDirty() {
+  if (!ghEnabled) return;
+  if (!ghDirty) ghFirstDirtyAt = Date.now();
+  ghDirty = true;
+  scheduleGhFlush();
+}
+
+function initParticipantsPersistence() {
+  if (!ghEnabled) {
+    console.log('[participants] GitHub persistence off (set GITHUB_TOKEN + GITHUB_REPO to enable); list is in-memory only');
+    ghLoaded = true;
+    return;
+  }
+  console.log('[participants] GitHub persistence on: ' + GH_REPO + '/' + GH_PATH + ' (branch ' + GH_BRANCH + ')');
+  ghLoad().catch((e) => {
+    ghLoaded = true;
+    console.warn('[participants] GitHub restore error (continuing in-memory):', e.message);
+  });
+}
+
+function getOrCreatePublicRoom(type) {
+  const code = PUBLIC_CODES[type];
+  let room = rooms.get(code);
+  if (!room) {
+    room = {
+      code, type, status: 'lobby', hostId: null, public: true, autoStartAt: null,
+      players: new Map(), seed: null, startAt: null, endAt: null,
+      createdAt: Date.now(), lastActivityAt: Date.now(), emptySince: null,
+    };
+    rooms.set(code, room);
+  }
+  return room;
 }
 
 function send(ws, obj) {
@@ -397,6 +802,8 @@ function leaderboardPayload() {
 
 function startMatch(room) {
   resetMatchState(room);
+  room.autoStartAt = null;
+  stats.matches++;
   room.seed = crypto.randomInt(0, 0x7fffffff);
   const now = Date.now();
   room.startAt = now + COUNTDOWN_MS;
@@ -426,12 +833,29 @@ function finishMatch(room) {
   resetMatchState(room);
   room.status = 'lobby';
   room.lastActivityAt = Date.now();
+  if (room.public) room.autoStartAt = Date.now() + PUBLIC_REMATCH_MS;
   broadcastRoom(room);
 }
 
 function tickRooms() {
   const now = Date.now();
   for (const room of rooms.values()) {
+    if (room.public && room.status === 'lobby') {
+      const connected = [...room.players.values()].filter((p) => p.connected).length;
+      if (connected >= 1) {
+        if (!room.autoStartAt) {
+          room.autoStartAt = now + PUBLIC_AUTO_START_MS;
+          broadcastRoom(room);
+        } else if (now >= room.autoStartAt) {
+          room.lastActivityAt = now;
+          startMatch(room);
+          continue;
+        }
+      } else if (room.autoStartAt) {
+        room.autoStartAt = null;
+        broadcastRoom(room);
+      }
+    }
     if (room.status === 'countdown' && now >= room.startAt) {
       room.status = 'playing';
       broadcastRoom(room);
@@ -469,7 +893,7 @@ function cleanupRooms() {
       if (now - room.emptySince > ROOM_EMPTY_TTL_MS) rooms.delete(code);
     } else {
       room.emptySince = null;
-      if (room.status === 'lobby' && now - room.lastActivityAt > LOBBY_IDLE_TTL_MS) {
+      if (!room.public && room.status === 'lobby' && now - room.lastActivityAt > LOBBY_IDLE_TTL_MS) {
         broadcast(room, { t: 'closed', reason: 'idle_timeout' });
         for (const p of room.players.values()) { p.connected = false; try { p.ws.close(); } catch (e) {} }
         rooms.delete(code);
@@ -524,6 +948,63 @@ wss.on('connection', (ws) => {
   ws.on('error', () => { /* close handler does cleanup */ });
 });
 
+async function joinRoom(conn, room, name, msg) {
+  const code = room.code;
+  // Rejoin: practice rooms match by name; AGC rooms match by wallet
+  // address (display name there is the server-verified Agent ID).
+  let existing = null;
+  for (const p of room.players.values()) {
+    if (room.type === 'agc'
+      ? (msg.addr && p.addr === String(msg.addr).toLowerCase())
+      : p.name === name) {
+      existing = p; break;
+    }
+  }
+  if (existing && existing.connected && existing.id !== conn.id) {
+    sendError(conn, 'name_taken'); return;
+  }
+  if (!existing && room.players.size >= MAX_PLAYERS) { sendError(conn, 'room_full'); return; }
+  // Public rooms accept new players mid-match (they drop into the live
+  // match); private rooms keep the lobby-only rule for new players.
+  if (!existing && room.status !== 'lobby' && !room.public) { sendError(conn, 'match_in_progress'); return; }
+
+  let agentName = null;
+  if (room.type === 'agc') {
+    if (!msg.sig) { sendError(conn, 'need_signature'); return; }
+    const v = await verifyAgcJoin(msg.addr, msg.sig, code);
+    if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
+    agentName = v.agent;
+    if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig);
+  }
+
+  let player;
+  if (existing) {
+    room.players.delete(existing.id);
+    if (agentName) { existing.name = agentName; existing.agent = agentName; }
+    existing.id = conn.id;
+    existing.ws = conn.ws;
+    existing.connected = true;
+    existing.disconnectedAt = null;
+    room.players.set(conn.id, existing);
+    if (room.hostId === null) room.hostId = conn.id;
+    player = existing;
+  } else {
+    player = makePlayer(conn, agentName || name, room.type === 'agc' ? msg.addr : null, agentName);
+    room.players.set(conn.id, player);
+    if (room.hostId === null) room.hostId = conn.id;
+  }
+  conn.roomCode = code;
+  room.lastActivityAt = Date.now();
+  noteJoin(room, player);
+  send(conn.ws, {
+    t: 'joined', code, you: conn.id, room: roomPayload(room),
+    match: room.status === 'playing' || room.status === 'countdown'
+      ? { seed: room.seed, startAt: room.startAt, endAt: room.endAt, now: Date.now() }
+      : null,
+  });
+  broadcastRoom(room);
+}
+
 async function handleMessage(conn, msg) {
   switch (msg.t) {
     case 'ping':
@@ -557,6 +1038,7 @@ async function handleMessage(conn, msg) {
         const v = await verifyAgcJoin(msg.addr, msg.sig, code);
         if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
         agentName = v.agent;
+        if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig);
       }
       reservations.delete(code);
       const room = {
@@ -566,6 +1048,7 @@ async function handleMessage(conn, msg) {
       };
       const player = makePlayer(conn, agentName || name, type === 'agc' ? msg.addr : null, agentName);
       room.players.set(conn.id, player);
+      noteJoin(room, player);
       rooms.set(code, room);
       conn.roomCode = code;
       send(conn.ws, { t: 'created', code, you: conn.id, room: roomPayload(room) });
@@ -578,52 +1061,16 @@ async function handleMessage(conn, msg) {
       const code = typeof msg.code === 'string' ? msg.code.toUpperCase().trim() : '';
       const room = rooms.get(code);
       if (!room) { sendError(conn, 'room_not_found'); return; }
+      await joinRoom(conn, room, name, msg);
+      return;
+    }
 
-      // Rejoin: practice rooms match by name; AGC rooms match by wallet
-      // address (display name there is the server-verified Agent ID).
-      let existing = null;
-      for (const p of room.players.values()) {
-        if (room.type === 'agc'
-          ? (msg.addr && p.addr === String(msg.addr).toLowerCase())
-          : p.name === name) {
-          existing = p; break;
-        }
-      }
-      if (existing && existing.connected && existing.id !== conn.id) {
-        sendError(conn, 'name_taken'); return;
-      }
-      if (!existing && room.players.size >= MAX_PLAYERS) { sendError(conn, 'room_full'); return; }
-      if (!existing && room.status !== 'lobby') { sendError(conn, 'match_in_progress'); return; }
-
-      let agentName = null;
-      if (room.type === 'agc') {
-        if (!msg.sig) { sendError(conn, 'need_signature'); return; }
-        const v = await verifyAgcJoin(msg.addr, msg.sig, code);
-        if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
-        agentName = v.agent;
-      }
-
-      if (existing) {
-        room.players.delete(existing.id);
-        if (agentName) { existing.name = agentName; existing.agent = agentName; }
-        existing.id = conn.id;
-        existing.ws = conn.ws;
-        existing.connected = true;
-        existing.disconnectedAt = null;
-        room.players.set(conn.id, existing);
-        if (room.hostId === null) room.hostId = conn.id;
-      } else {
-        room.players.set(conn.id, makePlayer(conn, agentName || name, room.type === 'agc' ? msg.addr : null, agentName));
-      }
-      conn.roomCode = code;
-      room.lastActivityAt = Date.now();
-      send(conn.ws, {
-        t: 'joined', code, you: conn.id, room: roomPayload(room),
-        match: room.status === 'playing' || room.status === 'countdown'
-          ? { seed: room.seed, startAt: room.startAt, endAt: room.endAt, now: Date.now() }
-          : null,
-      });
-      broadcastRoom(room);
+    case 'public': {
+      const name = cleanName(msg.name);
+      if (!name) { sendError(conn, 'bad_name'); return; }
+      const type = msg.roomType === 'agc' ? 'agc' : 'practice';
+      const room = getOrCreatePublicRoom(type);
+      await joinRoom(conn, room, name, msg);
       return;
     }
 
@@ -683,6 +1130,8 @@ async function handleMessage(conn, msg) {
       return;
   }
 }
+
+initParticipantsPersistence();
 
 httpServer.listen(PORT, () => {
   console.log(`[server] AGC Arena Shooter multiplayer listening on :${PORT} (ethers: ${ethers ? 'on' : 'OFF'})`);

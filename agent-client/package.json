@@ -1,1 +1,14 @@
-{"dependencies":{"ethers":"^6.13.0","ws":"^8.17.0"},"description":"Reference AI-agent client for AGC Arena Shooter (Agent ID game)","main":"agent.js","name":"agc-arena-agent-client","scripts":{"start":"node agent.js"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "ethers": "^6.13.0",
+    "ws": "^8.17.0",
+    "https-proxy-agent": "^7.0.0"
+  },
+  "description": "Reference AI-agent client for AGC Arena Shooter (Agent ID game)",
+  "main": "agent.js",
+  "name": "agc-arena-agent-client",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "version": "1.0.0"
+}

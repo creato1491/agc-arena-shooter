@@ -24,8 +24,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- mock BSC RPC: FUNDED_ADDR holds 250,000 AGC, others 0 ---------- */
 const fundedWallet = ethers.Wallet.createRandom();
+const fundedWallet2 = ethers.Wallet.createRandom();
 const brokeWallet = ethers.Wallet.createRandom();
+const HANDLES = new Map([
+  [fundedWallet.address.toLowerCase(), 'carol'],
+  [fundedWallet2.address.toLowerCase(), 'erin'],
+  [brokeWallet.address.toLowerCase(), 'dave'],
+]);
 const FUNDED_WEI = 250000n * 10n ** 18n;
+
+function abiString(s) {
+  const bytes = Buffer.from(s, 'utf8');
+  const lenHex = bytes.length.toString(16).padStart(64, '0');
+  const dataHex = bytes.toString('hex').padEnd(Math.ceil(bytes.length / 32) * 64 || 64, '0');
+  return '0x' + (32).toString(16).padStart(64, '0') + lenHex + dataHex;
+}
 
 const rpcServer = http.createServer((req, res) => {
   let body = '';
@@ -36,8 +49,16 @@ const rpcServer = http.createServer((req, res) => {
       const j = JSON.parse(body);
       const data = (j.params && j.params[0] && j.params[0].data) || '';
       const addr = '0x' + data.slice(-40);
-      const wei = addr.toLowerCase() === fundedWallet.address.toLowerCase() ? FUNDED_WEI : 0n;
-      out.result = '0x' + wei.toString(16).padStart(64, '0');
+      const isFunded = addr.toLowerCase() === fundedWallet.address.toLowerCase()
+        || addr.toLowerCase() === fundedWallet2.address.toLowerCase();
+      if (data.startsWith('0xc50a1514')) {
+        // handleOf(address): all test wallets own Agent IDs; the gate
+        // difference under test is the AGC balance.
+        out.result = abiString(HANDLES.get(addr.toLowerCase()) || '');
+      } else {
+        const wei = isFunded ? FUNDED_WEI : 0n;
+        out.result = '0x' + wei.toString(16).padStart(64, '0');
+      }
     } catch (e) { /* keep 0 */ }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(out));
@@ -224,10 +245,10 @@ async function main() {
     const mismatch = await D.waitFor((m) => m.t === 'error' && m.reason === 'bad_signature');
     check('AGC join with mismatched signature/address rejected', !!mismatch);
 
-    // funded wallet joins properly (second funded identity = same wallet, new name)
+    // second funded wallet joins properly (one wallet = one slot)
     const E = makeClient('E'); await E.open();
-    const sigE = await signFor(fundedWallet, agcCode);
-    E.send({ t: 'join', code: agcCode, name: 'Erin', addr: fundedWallet.address, sig: sigE });
+    const sigE = await signFor(fundedWallet2, agcCode);
+    E.send({ t: 'join', code: agcCode, name: 'Erin', addr: fundedWallet2.address, sig: sigE });
     const eJoined = await E.waitFor((m) => m.t === 'joined');
     check('AGC join with funded wallet + valid signature succeeds', eJoined.room.players.length === 2);
 

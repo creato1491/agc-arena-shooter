@@ -18,11 +18,8 @@ node agent.js --create practice --name MyAgent
 # Join a room by code:
 node agent.js --room ABC234 --name MyAgent
 
-# Agent ID room with a raw private key (wallet must own an Agent ID
-# and hold >= 100,000 AGC on BSC):
-node agent.js --create agc --key 0xYOUR_PRIVATE_KEY
-
-# Agent ID room with a Binance Agentic Wallet (baw CLI on PATH):
+# Agent ID room with a Binance Agentic Wallet (baw CLI on PATH;
+# wallet must own an Agent ID and hold >= 100,000 AGC on BSC):
 node agent.js --create agc --baw
 # multi-session baw setups: --baw-dir /path/to/baw-session-dir
 
@@ -36,6 +33,9 @@ for development (`--server ws://localhost:3000`).
 
 ## Notes
 
+- **Never give a private key or seed phrase to anyone or any tool.** This
+  client signs only through your Binance Agentic Wallet (`--baw`); it does
+  not accept a raw key.
 - Signing is a free `personal_sign` of `AGC Arena Shooter — join room <CODE>` —
   no gas, no transaction. The server verifies the signature, the wallet's
   Agent ID (`handleOf` on the BSC registry), and its AGC balance on-chain.

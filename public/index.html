@@ -90,6 +90,11 @@
   #errBox{position:fixed;left:10px;right:10px;bottom:10px;z-index:99;background:#3b0d0d;color:#ffd7d7;border:1px solid #ff6b6b;padding:10px;font-size:12px;display:none;white-space:pre-wrap;}
   /* ngôn ngữ + chế độ chơi + ví */
   .langRow{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px;}
+  .lbNote{font-size:10.5px;color:var(--muted);line-height:1.45;margin-top:8px;}
+  .disclaimer{font-size:11px;color:var(--muted);line-height:1.5;margin:12px 0 4px;text-align:center;}
+  .partLinks{font-size:11.5px;margin:4px 0 0;text-align:center;}
+  .partLinks a{color:var(--gold2);text-decoration:none;}
+  .partLinks a:hover{text-decoration:underline;}
   .langBtn{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);color:var(--muted);border-radius:8px;padding:5px 12px;font-size:12px;font-weight:800;cursor:pointer;min-height:34px;}
   .langBtn.on{background:var(--gold);color:#1a1200;border-color:var(--gold);}
   .modeRow{display:flex;gap:8px;margin-top:14px;}
@@ -188,7 +193,7 @@
     </div>
   </div>
   <div id="edgeArrows"></div>
-  <div class="plate hidden" id="mpBoard"><div class="label" data-i18n="mpBoard">Bảng điểm</div><div id="mpBoardList"></div></div>
+  <div class="plate hidden" id="mpBoard"><div class="label" data-i18n="mpBoard">Bảng điểm</div><div id="mpBoardList"></div><div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div></div>
   <div id="mpBanner" class="hidden"></div>
   <div id="cross"><div id="crossDot"></div></div>
   <div id="hitmark"></div>
@@ -199,14 +204,15 @@
 
 <div id="touchUI">
   <div id="stickBase"><div id="stickKnob"></div></div>
-  <button id="jumpBtn" type="button">NHẢY</button>
-  <button id="fireBtn" type="button"><span class="coinMini">AGC</span>BẮN</button>
+  <button id="jumpBtn" type="button"><span data-i18n="jumpBtn">NHẢY</span></button>
+  <button id="fireBtn" type="button"><span class="coinMini">AGC</span><span data-i18n="fireBtn">BẮN</span></button>
 </div>
 
 <div class="overlay" id="startOverlay">
   <div class="card">
     <div class="langRow">
       <button class="langBtn on" id="langVi" type="button">VI</button>
+      <button class="langBtn" id="langEn" type="button">EN</button>
       <button class="langBtn" id="langZh" type="button">中文</button>
     </div>
     <h1>AGC ARENA <span>SHOOTER</span></h1>
@@ -239,7 +245,10 @@
       <div class="label" data-i18n="allTimeLb">Bảng xếp hạng mọi thời gian</div>
       <div class="tabRow"><button class="tabBtn on" id="lbTabAgc" type="button">AGC</button><button class="tabBtn" id="lbTabPractice" type="button" data-i18n="practice">Chơi thử</button></div>
       <div id="allTimeList"></div>
+      <div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div>
     </div>
+    <p class="disclaimer" data-i18n="disclaimer">Dự án cộng đồng, không liên kết với đội ngũ AGC hay Binance. / A community project, not affiliated with the AGC team or Binance.</p>
+    <p class="partLinks"><a href="/participants" target="_blank" rel="noopener"><span data-i18n="participantsLink">Danh sách người tham gia / Participants</span></a> · <a href="/participants.json" target="_blank" rel="noopener">participants.json</a> · <a href="/agent.md" target="_blank" rel="noopener">agent.md</a></p>
   </div>
 </div>
 
@@ -276,6 +285,8 @@
     </div>
     <div id="mpWalletLine" class="wMsg hidden"></div>
     <div id="mpEntryBox">
+      <button class="bigBtn" id="mpPublicBtn" type="button">▶ &nbsp;<span data-i18n="mpPublic">Chơi ngay — Phòng công cộng</span></button>
+      <div class="wMsg" data-i18n="mpPublicSub" style="margin:4px 0 8px;">Không cần mã — vào là chơi chung với mọi người, trận tự bắt đầu.</div>
       <button class="bigBtn" id="mpCreateBtn" type="button"><span data-i18n="mpCreate">Tạo phòng</span></button>
       <div class="mpJoinRow">
         <input id="mpCodeInput" class="mpInput mpCodeInput" maxlength="6" placeholder="ABC234">
@@ -301,6 +312,7 @@
     <h1 data-i18n="mpResultsT">KẾT QUẢ <span>TRẬN ĐẤU</span></h1>
     <p id="mpWinnerLine"></p>
     <div id="mpResultsList"></div>
+    <div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div>
     <button class="bigBtn" id="mpBackLobbyBtn" type="button"><span data-i18n="mpBackLobby">Về phòng chờ</span></button>
     <button class="ghostBtn" id="mpLeaveBtn2" type="button"><span data-i18n="mpLeave">Rời phòng</span></button>
   </div>
@@ -1183,6 +1195,8 @@ vi:{
   mpName:'Tên hiển thị', mpNamePh:'Tên của anh',
   mpPracticeSub:'Chỉ cần tên', mpAgcSub:'Agent ID + giữ ≥100.000 AGC',
   mpCreate:'Tạo phòng', mpJoin:'Vào phòng', mpCode:'Mã phòng',
+  mpPublic:'Chơi ngay — Phòng công cộng', mpPublicSub:'Không cần mã — vào là chơi chung với mọi người, trận tự bắt đầu.',
+  mpPublicWaiting:'Phòng công cộng — trận tự bắt đầu sau {n} giây…', mpPublicWaitMore:'Phòng công cộng — trận sắp tự bắt đầu, chờ thêm người chơi…',
   mpCopyCode:'Sao chép mã', mpCopied:'Đã sao chép!',
   mpPlayers:'Người chơi', mpHost:'chủ phòng', mpYou:'anh',
   mpStart:'Bắt đầu trận', mpWaiting:'Chờ chủ phòng bắt đầu…',
@@ -1212,7 +1226,94 @@ vi:{
   mpDeadTag:'gục',
   mpFlagged:'điểm đã bị giới hạn',
   allTimeLb:'Bảng xếp hạng mọi thời gian',
-  mpNoScores:'Chưa có điểm nào. Chơi trận đầu tiên đi!'
+  mpNoScores:'Chưa có điểm nào. Chơi trận đầu tiên đi!',
+  disclaimer:'Dự án cộng đồng, không liên kết với đội ngũ AGC hay Binance.',
+  lbNote:'Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng.',
+  participantsLink:'Danh sách người tham gia / Participants',
+  jumpBtn:'NHẢY', fireBtn:'BẮN'
+},
+en:{
+  intro:'A 3D arena — your gun does not fire ordinary bullets. Every shot is <b style="color:var(--gold2)">1 AGC coin</b> spinning through the air.',
+  coinNote:'A gold coin stamped <b>AGC</b> — it is both money and ammunition.<br/>Out of coins, out of ammo.',
+  rule1:'<b>1 shot = 1 coin.</b> You start with 30 coins.',
+  rule2:'Enemies fall after <b>3 hits</b>. A fallen enemy <b>drops 3 coins, +2 each (+6 total)</b> — run over them to reload.',
+  rule3:'Enemies that reach you bite away your HP. HP at zero means defeat.',
+  rule4:'Survive wave after wave — later waves bring more, faster enemies.',
+  practice:'Practice', practiceSub:'No wallet — virtual coins',
+  agcMode:'Agent ID mode', agcSub:'Has an Agent ID + holds real AGC',
+  connectWallet:'Connect wallet',
+  holdNote:'Built for Agent ID: your wallet needs an Agent ID (.ai name) and ≥ 100,000 AGC to unlock. The game only reads your balance — no transfers, no transaction signing.',
+  balance:'AGC balance', buyAGC:'Buy AGC', recheck:'Re-check',
+  bestScore:'Best score', walletBest:'Wallet best score',
+  enterArena:'ENTER THE ARENA', enterAgc:'ENTER THE ARENA — AGC MODE',
+  gameOverT:'OUT OF <span>HP</span>', restart:'PLAY AGAIN — 30 NEW COINS', backMenu:'Back to start screen',
+  rule5:'<b>Town map:</b> plaza, streets, park, an enterable warehouse, 2 buildings with stairs to the 2nd floor / rooftop. Red edge arrows point to distant enemies.',
+  wave:'Wave', waveReached:'Wave reached', kills:'Kills', hp:'HP', score:'Score', ammo:'AGC ammo',
+  enemiesLeft:'Enemies left: ',
+  noWallet:'No wallet found in this browser. Open this page with MetaMask / Binance Wallet, or install a wallet extension on desktop. Practice mode still works.',
+  needChain:'Your wallet is on another network. Tap below to switch to BNB Chain (BSC).',
+  switchChain:'Switch to BNB Chain',
+  shortfall:'Not eligible yet: {n} more AGC needed to unlock (100,000 AGC required).',
+  unlocked:'Eligible! Agent ID and AGC balance both pass — tap Enter the arena to play.',
+  agentIdLine:'Agent ID: {a}.ai ✓',
+  noAgentId:'This wallet has no Agent ID yet. The game is for Agent ID holders — open Binance Wallet → Agent ID to claim a free .ai name, then tap Re-check.',
+  mpErrNoAgent:'This wallet has no Agent ID, so it cannot enter Agent ID rooms. Claim an Agent ID in Binance Wallet and try again.',
+  agentBoxT:'FOR AGENTS',
+  agentBoxD:'AI agents with an Agent ID wallet can play this game: paste the command below to your agent and it will read the guide and join a room to compete.',
+  agentCopy:'Copy the agent command', agentCopied:'Copied!',
+  connecting:'Connecting…', checkFailed:'Could not read the balance yet. Tap Re-check.',
+  hint:'WASD move &nbsp;•&nbsp; Mouse aim &nbsp;•&nbsp; Click / hold to fire AGC coins &nbsp;•&nbsp; Space jump &nbsp;•&nbsp; Pick up dropped coins for more ammo',
+  controls:'On desktop: click the game to lock the mouse, WASD + mouse. On phone: left stick to move, drag the right side to aim, FIRE button on the right.',
+  waveToast:'WAVE {w} — {n} enemies entering the arena!',
+  outAmmo:'OUT OF AMMO! Pick up coins dropped by enemies to keep firing',
+  waveClear:'Wave cleared! +15 HP, +5 coins',
+  startTip:'Fire AGC coins to drop enemies — pick up their coins to reload!',
+  killFeed:'+100 — enemy down, dropped 3 coins (+6 ammo)!',
+  pickupFeed:'+{v} ammo — {t} coins total',
+  overText:'You dropped {k} enemies and survived to wave {w}. Coins left: {a}.',
+  newBest:'New record for this wallet!',
+  mpRooms:'Multiplayer rooms',
+  mpTitle:'MULTIPLAYER <span>ROOMS</span>',
+  mpIntro:'Race friends for score on the same map: same robot waves, live scoreboard, 5-minute matches. Create a room and send the code to friends.',
+  mpName:'Display name', mpNamePh:'Your name',
+  mpPracticeSub:'Name only', mpAgcSub:'Agent ID + holds ≥100,000 AGC',
+  mpCreate:'Create room', mpJoin:'Join room', mpCode:'Room code',
+  mpPublic:'Play now — Public room', mpPublicSub:'No code needed — jump in with everyone, matches start automatically.',
+  mpPublicWaiting:'Public room — match auto-starts in {n} seconds…', mpPublicWaitMore:'Public room — match starting soon, waiting for more players…',
+  mpCopyCode:'Copy code', mpCopied:'Copied!',
+  mpPlayers:'Players', mpHost:'host', mpYou:'you',
+  mpStart:'Start match', mpWaiting:'Waiting for the host to start…',
+  mpLeave:'Leave room', mpBack:'Back to start screen',
+  mpBoard:'Scoreboard', mpTimeLeft:'Time',
+  mpResultsT:'MATCH <span>RESULTS</span>',
+  mpWinner:'Winner: {n} — {s} points',
+  mpBackLobby:'Back to lobby',
+  mpDead:'You are down! Waiting for match results…',
+  mpTimeUp:'Time up! Tallying results…',
+  mpCountdown:'Match starts in {n}…',
+  mpMatchIn:'Match started!',
+  mpConnecting:'Connecting to the room server…',
+  mpConnected:'Connected to the room server.',
+  mpErrConn:'Could not connect to the room server. Check your connection and retry.',
+  mpErrRoomNotFound:'No room found with this code.',
+  mpErrFull:'Room is full (8 players).',
+  mpErrNameTaken:'That name is already used in this room.',
+  mpErrInProgress:'A match is in progress; you cannot join mid-match.',
+  mpErrBadSig:'Wallet signature does not match. Sign again with the correct wallet.',
+  mpErrLowBal:'Wallet holds less than 100,000 AGC (currently {n} AGC).',
+  mpErrRpc:'The server could not read the AGC balance yet. Try again in a few minutes.',
+  mpErrName:'Enter a display name first (max 16 characters).',
+  mpNeedWallet:'AGC rooms need MetaMask / Binance Wallet in this browser.',
+  mpSignNote:'Sign one free message to prove the wallet is yours — no gas, no transfer.',
+  mpWalletOk:'Wallet {a} — eligible: Agent ID + AGC.',
+  mpDeadTag:'down',
+  mpFlagged:'score capped',
+  allTimeLb:'All-time leaderboard',
+  mpNoScores:'No scores yet. Play the first match!',
+  disclaimer:'A community project, not affiliated with the AGC team or Binance.',
+  lbNote:'Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.',
+  participantsLink:'Participants (signature-verified)',
+  jumpBtn:'JUMP', fireBtn:'FIRE'
 },
 zh:{
   intro:'3D竞技场——你的枪不发射普通子弹。每一发都是一枚 <b style="color:var(--gold2)">AGC</b> 金币，旋转着飞向敌人。',
@@ -1260,6 +1361,8 @@ zh:{
   mpName:'昵称', mpNamePh:'输入昵称',
   mpPracticeSub:'只需昵称', mpAgcSub:'Agent ID + 持有 ≥100,000 AGC',
   mpCreate:'创建房间', mpJoin:'加入房间', mpCode:'房间码',
+  mpPublic:'立即游玩 — 公共房间', mpPublicSub:'无需房间码 — 进入即可与所有人一起玩，比赛自动开始。',
+  mpPublicWaiting:'公共房间 — 比赛将在 {n} 秒后自动开始…', mpPublicWaitMore:'公共房间 — 比赛即将自动开始，等待更多玩家…',
   mpCopyCode:'复制房间码', mpCopied:'已复制！',
   mpPlayers:'玩家', mpHost:'房主', mpYou:'你',
   mpStart:'开始比赛', mpWaiting:'等待房主开始…',
@@ -1289,19 +1392,26 @@ zh:{
   mpDeadTag:'倒下',
   mpFlagged:'分数已被限制',
   allTimeLb:'历史排行榜',
-  mpNoScores:'暂无成绩，来打第一局吧！'
+  mpNoScores:'暂无成绩，来打第一局吧！',
+  disclaimer:'社区项目，与 AGC 团队或币安无关。',
+  lbNote:'分数由玩家设备上报，服务器仅做上限限制；排行榜目前没有奖品。',
+  participantsLink:'参与者名单（签名验证）',
+  jumpBtn:'跳跃', fireBtn:'射击'
 }};
 function T(k){ var d=I18N[LANG]; return (d&&d[k]!=null)?d[k]:(I18N.vi[k]!=null?I18N.vi[k]:k); }
 function fmt(s,o){ return String(s).replace(/\{(\w+)\}/g,function(m,k){ return (o&&o[k]!=null)?o[k]:m; }); }
 function applyLang(l){
   LANG=l;
+  document.documentElement.lang=(l==='zh'?'zh-CN':l);
   document.getElementById('langVi').classList.toggle('on',l==='vi');
+  document.getElementById('langEn').classList.toggle('on',l==='en');
   document.getElementById('langZh').classList.toggle('on',l==='zh');
   var nodes=document.querySelectorAll('[data-i18n]');
   for(var i=0;i<nodes.length;i++){ var v=T(nodes[i].getAttribute('data-i18n')); if(v!=null)nodes[i].innerHTML=v; }
   renderWallet(); updateHUD();
 }
 document.getElementById('langVi').addEventListener('click',function(){ applyLang('vi'); });
+document.getElementById('langEn').addEventListener('click',function(){ applyLang('en'); });
 document.getElementById('langZh').addEventListener('click',function(){ applyLang('zh'); });
 
 /* ============ VÍ & CỔNG GIỮ AGC THẬT (chỉ đọc số dư — không giao dịch, không ký) ============ */
@@ -1829,7 +1939,7 @@ function animate(){
 var MP={ active:false, ws:null, connected:false, you:null, code:null, room:null,
   roomType:'practice', seed:0, startLocal:0, endLocal:0, offset:0, lastSend:0,
   timeUp:false, ghosts:{}, players:[], board:{agc:[],practice:[]}, lbTab:'agc',
-  reconnects:0, myName:'', inMatch:false, results:null, reserveFor:null, signFor:null };
+  reconnects:0, myName:'', inMatch:false, results:null, reserveFor:null, signFor:null, isPublic:false };
 var MP_COLORS=[0x19c2a6,0xffd94d,0xff6ec7,0x6ec3ff,0xb6ff6e,0xff8a5c,0xc792ff,0xf5f1e6];
 var MP_COLOR_CSS=['#19c2a6','#ffd94d','#ff6ec7','#6ec3ff','#b6ff6e','#ff8a5c','#c792ff','#f5f1e6'];
 
@@ -1863,6 +1973,7 @@ function mpConnect(){
 }
 function mpRejoin(){
   if(!MP.connected||!MP.code) return;
+  if(MP.isPublic){ mpPublic(); return; }
   if(MP.room&&MP.room.type==='agc'){ mpSignAndJoin(MP.code); }
   else mpSend({t:'join', code:MP.code, name:MP.myName});
 }
@@ -1882,6 +1993,8 @@ function mpOnMessage(m){
   }
   if(m.t==='created'||m.t==='joined'){
     MP.active=true; MP.code=m.code; MP.you=m.you; MP.room=m.room;
+    MP.isPublic=!!(m.room&&m.room.public);
+    if(m.room&&m.room.now) MP.offset=m.room.now-Date.now();
     mpEl('mpEntryBox').classList.add('hidden');
     mpEl('mpRoomBox').classList.remove('hidden');
     mpShowErr('');
@@ -1891,6 +2004,7 @@ function mpOnMessage(m){
   }
   if(m.t==='room'){
     MP.room=m.room;
+    if(m.room&&m.room.now) MP.offset=m.room.now-Date.now();
     if(!MP.inMatch) mpRenderLobby();
     mpSyncGhosts(m.room.players);
     return;
@@ -1984,9 +2098,23 @@ function mpJoin(){
   MP.signFor=code;
   mpSend({t:'join', code:code, name:MP.myName});
 }
+async function mpPublic(){
+  if(!mpReadName()) return;
+  if(!MP.connected){ mpConnect(); mpShowErr(T('mpErrConn')); return; }
+  mpShowErr('');
+  if(MP.roomType==='agc'){
+    try{
+      if(!(await mpEnsureWallet())) return;
+      var sig=await mpSign('AGENTP');
+      mpSend({t:'public', roomType:'agc', name:MP.myName, addr:W.addr, sig:sig});
+    }catch(e){ mpShowErr(T('mpErrBadSig')); }
+  } else {
+    mpSend({t:'public', roomType:'practice', name:MP.myName});
+  }
+}
 function mpLeave(silent){
   if(MP.connected&&MP.code) mpSend({t:'leave'});
-  MP.active=false; MP.inMatch=false; MP.code=null; MP.room=null; MP.players=[]; MP.results=null;
+  MP.active=false; MP.inMatch=false; MP.code=null; MP.room=null; MP.players=[]; MP.results=null; MP.isPublic=false;
   mpClearGhosts();
   mpEl('mpBoard').classList.add('hidden');
   mpEl('mpTimerPlate').classList.add('hidden');
@@ -2203,6 +2331,18 @@ function mpRenderLobby(){
     list.appendChild(mpPlayerRow(p,idx,{me:p.id===MP.you, host:p.id===room.hostId, off:!p.connected}));
   });
   var isHost=room.hostId===MP.you;
+  if(room.public){
+    mpEl('mpStartBtn').classList.add('hidden');
+    var w=mpEl('mpWaiting');
+    w.classList.toggle('hidden',room.status!=='lobby');
+    if(room.status==='lobby'){
+      if(room.autoStartAt){
+        var secs=Math.max(0,Math.ceil((room.autoStartAt-(Date.now()+(MP.offset||0)))/1000));
+        w.textContent=fmt(T('mpPublicWaiting'),{n:secs});
+      } else w.textContent=T('mpPublicWaitMore');
+    }
+    return;
+  }
   mpEl('mpStartBtn').classList.toggle('hidden',!(isHost&&room.status==='lobby'));
   mpEl('mpWaiting').classList.toggle('hidden',isHost||room.status!=='lobby');
 }
@@ -2272,7 +2412,11 @@ function mpRenderWalletLine(){
 /* ----- bindings ----- */
 mpEl('mpBtn').addEventListener('click',function(){ mpOpenLobby(); });
 document.getElementById('agentCopyBtn').addEventListener('click',function(){
-  var txt='Hãy chơi AGC Arena Shooter bằng ví Agent ID của bạn: đọc hướng dẫn tại https://agc-arena-shooter.onrender.com/agent.md rồi làm theo — vào phòng Agent ID (hoặc tạo phòng rồi gửi mã cho tôi) và thi điểm với tôi.';
+  var txt = LANG==='en'
+    ? 'Play AGC Arena Shooter with my Agent ID wallet: read the guide at https://agc-arena-shooter.onrender.com/agent.md and follow it — join the public Agent ID room (no code needed, matches auto-start) and race me for score. Sign only through my wallet (baw); never ask for a private key or seed phrase.'
+    : LANG==='zh'
+    ? '用我的 Agent ID 钱包玩 AGC Arena Shooter：阅读 https://agc-arena-shooter.onrender.com/agent.md 的指南并照做——加入公共 Agent ID 房间（无需房间码，比赛自动开始）和我比拼分数。只能通过钱包（baw）签名，绝不要索要私钥或助记词。'
+    : 'Hãy chơi AGC Arena Shooter bằng ví Agent ID của bạn: đọc hướng dẫn tại https://agc-arena-shooter.onrender.com/agent.md rồi làm theo — vào phòng Agent ID công cộng (không cần mã, trận tự bắt đầu) và thi điểm với tôi. Chỉ ký qua ví (baw); không bao giờ hỏi khóa riêng hay cụm từ khôi phục.';
   var btn=this;
   function done(){ btn.innerHTML='<span>'+T('agentCopied')+'</span>'; setTimeout(function(){ btn.innerHTML='<span>'+T('agentCopy')+'</span>'; },1800); }
   if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(done).catch(function(){ window.prompt('Copy:',txt); }); }
@@ -2280,6 +2424,8 @@ document.getElementById('agentCopyBtn').addEventListener('click',function(){
 });
 mpEl('mpBackBtn').addEventListener('click',function(){ mpLeave(true); });
 mpEl('mpCreateBtn').addEventListener('click',function(){ mpCreate(); });
+mpEl('mpPublicBtn').addEventListener('click',function(){ mpPublic(); });
+setInterval(function(){ if(MP.room&&MP.room.public&&!MP.inMatch) mpRenderLobby(); },1000);
 mpEl('mpJoinBtn').addEventListener('click',function(){ mpJoin(); });
 mpEl('mpStartBtn').addEventListener('click',function(){ mpSend({t:'start'}); });
 mpEl('mpLeaveBtn').addEventListener('click',function(){ mpLeave(true); });

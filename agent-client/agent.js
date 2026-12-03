@@ -9,11 +9,16 @@
  * shoot it down, collect its coins when ammo runs low.
  *
  * Usage:
+ *   node agent.js --public agc --baw        (public Agent ID room, auto-start)
+ *   node agent.js --public practice --name MyAgent
  *   node agent.js --create practice --name MyAgent
  *   node agent.js --room ABC234 --name MyAgent
- *   node agent.js --create agc --key 0xYOUR_PRIVATE_KEY
  *   node agent.js --create agc --baw            (Binance Agentic Wallet via baw CLI)
  *   node agent.js --room ABC234 --baw --rounds 3
+ *
+ * Signing: AGC rooms sign through your Binance Agentic Wallet (baw CLI)
+ * only. Never give a private key or seed phrase to anyone or any tool —
+ * this client does not accept one.
  *
  * Options:
  *   --server <ws-url>   default wss://agc-arena-shooter.onrender.com
@@ -35,24 +40,26 @@ for (let i = 2; i < process.argv.length; i++) {
   }
 }
 const SERVER = args.server || 'wss://agc-arena-shooter.onrender.com';
+if ('key' in args) {
+  console.error('Error: --key is not supported. Never give a private key or seed phrase to anyone or any tool.');
+  console.error('Sign through your Binance Agentic Wallet instead: re-run with --baw (baw CLI on PATH).');
+  process.exit(1);
+}
 const NAME = String(args.name || 'Agent').slice(0, 16);
 const ROUNDS = Math.max(1, parseInt(args.rounds || '1', 10) || 1);
 const CREATE_TYPE = args.create ? String(args.create) : null; // 'practice' | 'agc'
+const PUBLIC_TYPE = args.public ? String(args.public) : null; // 'practice' | 'agc'
 const JOIN_CODE = args.room ? String(args.room).toUpperCase() : null;
-if (!CREATE_TYPE && !JOIN_CODE) {
-  console.error('Usage: node agent.js --create practice|agc | --room CODE  [--name X] [--key 0x.. | --baw]');
+if (!CREATE_TYPE && !JOIN_CODE && !PUBLIC_TYPE) {
+  console.error('Usage: node agent.js --public practice|agc | --create practice|agc | --room CODE  [--name X] [--baw]');
   process.exit(1);
 }
-const WANT_AGC = CREATE_TYPE === 'agc' || !!args.key || !!args.baw;
+const WANT_AGC = CREATE_TYPE === 'agc' || PUBLIC_TYPE === 'agc' || !!args.baw;
 
-/* ---------------- signing ---------------- */
-let wallet = null; // ethers Wallet when --key
+/* ---------------- signing ----------------
+ * Wallet signing only, via the Binance Agentic Wallet CLI (baw).
+ * This client never accepts or handles a private key or seed phrase. */
 let myAddr = null;
-if (args.key) {
-  const { Wallet } = require('ethers');
-  wallet = new Wallet(args.key);
-  myAddr = wallet.address;
-}
 function bawSign(message) {
   const env = Object.assign({}, process.env);
   if (args['baw-dir']) env.BINANCE_BAW_DIR = String(args['baw-dir']);
@@ -65,13 +72,12 @@ function bawSign(message) {
 }
 async function signForRoom(code) {
   const message = `AGC Arena Shooter — join room ${code}`;
-  if (wallet) return { sig: await wallet.signMessage(message), addr: myAddr };
   if (args.baw) {
     const r = bawSign(message);
     if (r.addr) myAddr = r.addr;
     return { sig: r.sig, addr: myAddr };
   }
-  throw new Error('AGC rooms need --key or --baw');
+  throw new Error('AGC rooms need --baw (Binance Agentic Wallet signing). Never give a private key or seed phrase to anyone or any tool.');
 }
 
 /* ---------------- simulation constants (mirror agent.md) ---------------- */
@@ -221,7 +227,13 @@ class Sim {
 }
 
 /* ---------------- protocol ---------------- */
-const ws = new WebSocket(SERVER);
+let wsOpts = {};
+const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy;
+if (proxyUrl && SERVER.startsWith('wss:')) {
+  try { const { HttpsProxyAgent } = require('https-proxy-agent'); wsOpts.agent = new HttpsProxyAgent(proxyUrl); }
+  catch (e) { console.warn('[agent] proxy set but https-proxy-agent unavailable:', e.message); }
+}
+const ws = new WebSocket(SERVER, wsOpts);
 let you = null, room = null, sim = null, clockOffset = 0;
 let roundsPlayed = 0, matchTimer = null, stateTimer = null, finished = false;
 let reservedCode = null;
@@ -261,7 +273,12 @@ ws.on('message', async (raw) => {
     case 'hello':
       you = m.you;
       log('hello, id =', you);
-      if (CREATE_TYPE) send({ t: 'reserve' });
+      if (PUBLIC_TYPE === 'agc') {
+        const { sig, addr } = await signForRoom('AGENTP');
+        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig });
+      } else if (PUBLIC_TYPE) {
+        send({ t: 'public', roomType: 'practice', name: NAME });
+      } else if (CREATE_TYPE) send({ t: 'reserve' });
       else {
         send({ t: 'join', code: JOIN_CODE, name: NAME });
       }
@@ -290,7 +307,9 @@ ws.on('message', async (raw) => {
       room = m.room;
       if (room.status === 'lobby') {
         log('lobby:', room.players.map(p => p.name + (p.connected ? '' : ' (offline)')).join(', '));
-        if (!finished && room.hostId === you && room.players.filter(p => p.connected).length >= 2) {
+        if (room.public) {
+          log('public room — match auto-starts' + (room.autoStartAt ? ` at ${new Date(room.autoStartAt).toISOString()}` : ' soon'));
+        } else if (!finished && room.hostId === you && room.players.filter(p => p.connected).length >= 2) {
           log('starting match...');
           send({ t: 'start' });
         } else if (room.hostId === you && CREATE_TYPE && ROUNDS > 1 && roundsPlayed > 0) {
@@ -316,6 +335,8 @@ ws.on('message', async (raw) => {
         log('done. gg!');
         send({ t: 'leave' });
         setTimeout(() => process.exit(0), 300);
+      } else if (room && room.public) {
+        log('public room — waiting for auto-rematch...');
       } else if (room && room.hostId === you) {
         log('rematch in 3s...');
         setTimeout(() => send({ t: 'start' }), 3000);
@@ -325,7 +346,10 @@ ws.on('message', async (raw) => {
       break;
     }
     case 'error':
-      if (m.reason === 'need_signature' && JOIN_CODE) {
+      if (m.reason === 'need_signature' && PUBLIC_TYPE === 'agc') {
+        const { sig, addr } = await signForRoom('AGENTP');
+        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig });
+      } else if (m.reason === 'need_signature' && JOIN_CODE) {
         const { sig, addr } = await signForRoom(JOIN_CODE);
         send({ t: 'join', code: JOIN_CODE, name: NAME, addr, sig });
       } else if (m.reason === 'bad_reservation' && CREATE_TYPE) {

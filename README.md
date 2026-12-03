@@ -22,6 +22,10 @@ Open the page in two browser windows to try rooms locally.
 ## How rooms work
 
 - Start screen → **Phòng nhiều người / 多人房间**.
+- **Public room** ("Chơi ngay — Phòng công cộng") → one click into the
+  shared always-open room (practice `PUBLIC`, Agent ID `AGENTP`). Matches
+  auto-start after a short grace and auto-rematch; you can also drop into
+  a live match. Usage counters: `GET /stats`.
 - **Create room** → you get a 6-character code; share it with friends.
   **Join room** → enter the code. Max 8 players. The host presses start.
 - Two room types:
@@ -38,6 +42,13 @@ Open the page in two browser windows to try rooms locally.
 - Match ends at 5:00 or when everyone is dead. Results are ranked by
   score, then kills. Best scores go to the all-time leaderboard on the
   start screen (AGC rooms keyed by wallet, practice by name).
+- **Participant verification:** every verified Agent ID room join is
+  published at `GET /participants.json` (readable page: `GET
+  /participants`) with the wallet address, Agent ID handle, room,
+  timestamp and the `personal_sign` join signature, so anyone can verify
+  participation by recovering the signer from message + signature.
+  In-memory like the leaderboards, unless GitHub persistence is
+  configured (see "Participant persistence" below).
 - Disconnects: your slot is kept; rejoin with the same name (and wallet in
   AGC rooms) to resume mid-match. If the host leaves the lobby, the next
   player becomes host. After a match the room returns to the lobby for a
@@ -52,12 +63,55 @@ players who repeatedly exceed the caps. There are no real-money payouts,
 so this level is proportionate; do not attach prizes to these scores
 without a stronger design.
 
+## Participant persistence (GitHub)
+
+The participant list (`GET /participants.json`, page at `GET
+/participants`) is mirrored to a public GitHub repo file so it
+survives Render free-tier sleeps/restarts:
+
+- **On boot** the server reads the mirrored file through the GitHub
+  Contents API and restores the list (entries recorded before the
+  restore finishes are merged in, never lost).
+- **On every new verified join** the list is marked dirty and synced
+  back with a short debounce (30 s after the last change, at most
+  5 min behind). If the file changed underneath (HTTP 409), the
+  server re-reads it, merges by union, and retries once. GitHub
+  errors are logged and retried; they never crash the game.
+- `GET /participants.json` reports `persisted: true/false` and, when
+  persistence is on, `source` — the raw GitHub URL of the mirror.
+
+Environment variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `GITHUB_TOKEN` | Fine-grained personal access token with **Contents: read and write** on the one mirror repo |
+| `GITHUB_REPO` | Mirror repo as `owner/repo`, e.g. `creato1491/agc-arena-participants` |
+| `GITHUB_PATH` | File path in the repo (default `participants.json`) |
+| `GITHUB_BRANCH` | Branch (default `main`) |
+
+Without `GITHUB_TOKEN` + `GITHUB_REPO` the list stays in memory only
+(the server logs that persistence is off at boot).
+
+Owner setup (3 steps):
+
+1. Create a **public** GitHub repo named `agc-arena-participants`
+   (empty is fine — the server creates `participants.json`).
+2. GitHub → Settings → Developer settings → Fine-grained tokens →
+   create a token scoped to **only that repo** with permission
+   **Contents: Read and write**.
+3. In the Render dashboard, add env vars `GITHUB_TOKEN` (the token)
+   and `GITHUB_REPO` (`creato1491/agc-arena-participants`), then
+   redeploy. `render.yaml` already declares both (the token is
+   `sync: false`, so Render prompts for its value).
+
 ## Known limits
 
 - **In-memory state.** Rooms and all-time leaderboards live in server
   memory and reset when the server restarts. On Render's free tier the
   service sleeps after ~15 idle minutes (first visitor waits ~1 minute
-  for wake-up), which also resets the leaderboard.
+  for wake-up), which also resets the leaderboard. The participant
+  list survives restarts when GitHub persistence is configured (see
+  above); without it, it resets too.
 - Ghost movement updates ~2×/s with client-side interpolation — smooth
   enough for a score race, not frame-perfect PvP.
 - AGC balance reads use public BSC RPC endpoints (rotated, 30s cache).
