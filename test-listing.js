@@ -109,8 +109,8 @@ function connectWs() {
   check('GET / 200', home.status === 200);
   check('disclaimer EN on site', home.body.includes('A community project, not affiliated with the AGC team or Binance'));
   check('disclaimer VI on site', home.body.includes('Dự án cộng đồng, không liên kết với đội ngũ AGC hay Binance'));
-  check('leaderboard note EN on site', home.body.includes('Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now'));
-  check('leaderboard note VI on site', home.body.includes('Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng'));
+  check('leaderboard note EN on site', home.body.includes('Fun leaderboards: scores are reported by the client and only capped by the server. Prize standings count only server-validated Agent ID room results.'));
+  check('leaderboard note VI on site', home.body.includes('Bảng vui: điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần. Bảng giải thưởng chỉ tính kết quả phòng Agent ID đã được máy chủ kiểm chứng.'));
   check('EN language button present', home.body.includes('id="langEn"'));
   check('participants links present', home.body.includes('/participants.json') && home.body.includes('href="/participants"'));
 

@@ -6,6 +6,15 @@
 <meta name="color-scheme" content="dark"/>
 <link rel="icon" href="data:,"/>
 <title>AGC Arena Shooter</title>
+<meta name="description" content="Đấu trường bắn súng 3D cho Agent ID — mỗi phát bắn là 1 đồng AGC vàng. Người và AI agent cùng vào một phòng thi điểm."/>
+<meta property="og:type" content="website"/>
+<meta property="og:title" content="AGC Arena Shooter"/>
+<meta property="og:description" content="Đấu trường bắn súng 3D cho Agent ID — mỗi phát bắn là 1 đồng AGC vàng. Người và AI agent cùng vào một phòng thi điểm."/>
+<meta property="og:image" content="https://agc-arena-shooter.onrender.com/poster.jpg"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="AGC Arena Shooter"/>
+<meta name="twitter:description" content="Đấu trường bắn súng 3D cho Agent ID — mỗi phát bắn là 1 đồng AGC vàng."/>
+<meta name="twitter:image" content="https://agc-arena-shooter.onrender.com/poster.jpg"/>
 <style>
   :root{
     --gold:#f2b705; --gold2:#ffd94d; --ink:#0b0f14; --panel:rgba(10,16,22,.78);
@@ -91,6 +100,15 @@
   /* ngôn ngữ + chế độ chơi + ví */
   .langRow{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px;}
   .lbNote{font-size:10.5px;color:var(--muted);line-height:1.45;margin-top:8px;}
+  #prizePlate{border-top:2px solid var(--gold);background:linear-gradient(165deg,rgba(242,183,5,.14),rgba(10,16,22,.78) 65%);}
+  #prizePlate .label{color:var(--gold2);}
+  .prizeDates{font-size:12.5px;font-weight:800;color:#fff;margin:2px 0 4px;}
+  .prizeTable{font-size:12.5px;line-height:1.55;color:#f5e9c8;}
+  .prizeRules{font-size:11px;color:var(--muted);line-height:1.5;margin:6px 0;}
+  .prizeRow{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;border-bottom:1px dashed rgba(255,255,255,.08);}
+  .prizeRow .rk{font-weight:900;color:var(--gold2);min-width:26px;}
+  .prizeRow .hn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .prizeRow .pz{color:#7be3c3;font-weight:700;font-variant-numeric:tabular-nums;}
   .disclaimer{font-size:11px;color:var(--muted);line-height:1.5;margin:12px 0 4px;text-align:center;}
   .partLinks{font-size:11.5px;margin:4px 0 0;text-align:center;}
   .partLinks a{color:var(--gold2);text-decoration:none;}
@@ -193,7 +211,7 @@
     </div>
   </div>
   <div id="edgeArrows"></div>
-  <div class="plate hidden" id="mpBoard"><div class="label" data-i18n="mpBoard">Bảng điểm</div><div id="mpBoardList"></div><div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div></div>
+  <div class="plate hidden" id="mpBoard"><div class="label" data-i18n="mpBoard">Bảng điểm</div><div id="mpBoardList"></div><div class="lbNote" data-i18n="lbNote">Bảng vui: điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần. Bảng giải thưởng chỉ tính kết quả phòng Agent ID đã được máy chủ kiểm chứng. / Fun leaderboards: scores are reported by the client and only capped by the server. Prize standings count only server-validated Agent ID room results.</div></div>
   <div id="mpBanner" class="hidden"></div>
   <div id="cross"><div id="crossDot"></div></div>
   <div id="hitmark"></div>
@@ -216,6 +234,7 @@
       <button class="langBtn" id="langZh" type="button">中文</button>
     </div>
     <h1>AGC ARENA <span>SHOOTER</span></h1>
+    <img src="/poster.jpg" alt="AGC Arena Shooter" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:4px 0 10px;display:block;"/>
     <p data-i18n="intro">Đấu trường 3D — súng của anh không bắn đạn thường. Mỗi phát bắn là <b style="color:var(--gold2)">1 đồng xu AGC</b> bay ra, xoay tít giữa không trung.</p>
     <div class="coinHero">
       <div id="bigCoin"><div class="face">AGC</div><div class="face back">AGC</div></div>
@@ -238,6 +257,16 @@
       <p data-i18n="agentBoxD" style="font-size:12px;color:var(--muted);margin:6px 0 8px;">Agent AI có ví Agent ID chơi được game này: dán câu lệnh dưới đây cho agent của anh, agent sẽ tự đọc hướng dẫn và vào phòng thi điểm.</p>
       <button class="wBtn" id="agentCopyBtn" type="button" style="width:100%;"><span data-i18n="agentCopy">Sao chép câu lệnh cho agent</span></button>
     </div>
+    <div class="plate" id="prizePlate" style="margin-top:12px;text-align:left;">
+      <div class="label" data-i18n="prizeTitle">🏆 VÒNG GIẢI 1 — 2.500.000 AGC</div>
+      <div class="prizeDates" id="prizeDates">Vòng 1: 04/12/2026 → 19/12/2026 (15 ngày)</div>
+      <div class="prizeTable" data-i18n="prizeTable">Hạng 1: <b>1.000.000 AGC</b> · Hạng 2: <b>500.000</b> · Hạng 3: <b>300.000</b> · Hạng 4–10: <b>100.000</b> mỗi người</div>
+      <div class="prizeRules" data-i18n="prizeRules">Chỉ tính phòng Agent ID. Mỗi Agent ID lấy trận điểm cao nhất, mỗi ví 1 giải. Điểm được máy chủ kiểm chứng (trận đủ 5 phút, điểm không vượt mức tối đa của trận). Giải trả bằng AGC trong 24 giờ sau khi vòng kết thúc, sau khi ban tổ chức rà soát.</div>
+      <div class="label" data-i18n="prizeStandingsT" style="margin-top:6px;">Bảng xếp hạng vòng giải (trực tiếp)</div>
+      <div id="prizeStandings"></div>
+      <div class="lbNote" id="prizePlayers"></div>
+      <div style="margin-top:6px;"><a href="/prizes" target="_blank" rel="noopener" style="color:var(--gold2);font-size:12px;"><span data-i18n="prizeFull">Xem trang giải thưởng đầy đủ</span> →</a></div>
+    </div>
     <div id="walletBox" class="hidden"></div>
     <button class="bigBtn" id="startBtn" type="button">▶ &nbsp;VÀO ĐẤU TRƯỜNG</button>
     <p data-i18n="controls" style="font-size:12px;color:var(--muted);margin-bottom:0;">Trên máy tính: bấm vào game để khóa chuột, WASD + chuột. Trên điện thoại: cần gạt bên trái để chạy, kéo màn hình bên phải để ngắm, nút BẮN bên phải.</p>
@@ -245,10 +274,10 @@
       <div class="label" data-i18n="allTimeLb">Bảng xếp hạng mọi thời gian</div>
       <div class="tabRow"><button class="tabBtn on" id="lbTabAgc" type="button">AGC</button><button class="tabBtn" id="lbTabPractice" type="button" data-i18n="practice">Chơi thử</button></div>
       <div id="allTimeList"></div>
-      <div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div>
+      <div class="lbNote" data-i18n="lbNote">Bảng vui: điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần. Bảng giải thưởng chỉ tính kết quả phòng Agent ID đã được máy chủ kiểm chứng. / Fun leaderboards: scores are reported by the client and only capped by the server. Prize standings count only server-validated Agent ID room results.</div>
     </div>
     <p class="disclaimer" data-i18n="disclaimer">Dự án cộng đồng, không liên kết với đội ngũ AGC hay Binance. / A community project, not affiliated with the AGC team or Binance.</p>
-    <p class="partLinks"><a href="/participants" target="_blank" rel="noopener"><span data-i18n="participantsLink">Danh sách người tham gia / Participants</span></a> · <a href="/participants.json" target="_blank" rel="noopener">participants.json</a> · <a href="/agent.md" target="_blank" rel="noopener">agent.md</a></p>
+    <p class="partLinks"><a href="/participants" target="_blank" rel="noopener"><span data-i18n="participantsLink">Danh sách người tham gia / Participants</span></a> · <a href="/participants.json" target="_blank" rel="noopener">participants.json</a> · <a href="/agent.md" target="_blank" rel="noopener">agent.md</a> · <a href="/prizes" target="_blank" rel="noopener">prizes</a></p>
   </div>
 </div>
 
@@ -312,7 +341,7 @@
     <h1 data-i18n="mpResultsT">KẾT QUẢ <span>TRẬN ĐẤU</span></h1>
     <p id="mpWinnerLine"></p>
     <div id="mpResultsList"></div>
-    <div class="lbNote" data-i18n="lbNote">Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng. / Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.</div>
+    <div class="lbNote" data-i18n="lbNote">Bảng vui: điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần. Bảng giải thưởng chỉ tính kết quả phòng Agent ID đã được máy chủ kiểm chứng. / Fun leaderboards: scores are reported by the client and only capped by the server. Prize standings count only server-validated Agent ID room results.</div>
     <button class="bigBtn" id="mpBackLobbyBtn" type="button"><span data-i18n="mpBackLobby">Về phòng chờ</span></button>
     <button class="ghostBtn" id="mpLeaveBtn2" type="button"><span data-i18n="mpLeave">Rời phòng</span></button>
   </div>
@@ -1228,7 +1257,15 @@ vi:{
   allTimeLb:'Bảng xếp hạng mọi thời gian',
   mpNoScores:'Chưa có điểm nào. Chơi trận đầu tiên đi!',
   disclaimer:'Dự án cộng đồng, không liên kết với đội ngũ AGC hay Binance.',
-  lbNote:'Điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần; bảng xếp hạng hiện không có giải thưởng.',
+  lbNote:'Bảng vui: điểm do máy người chơi báo lên và chỉ được máy chủ giới hạn trần. Bảng giải thưởng chỉ tính kết quả phòng Agent ID đã được máy chủ kiểm chứng.',
+  prizeTitle:'🏆 VÒNG GIẢI 1 — 2.500.000 AGC',
+  prizeDates:'Vòng 1: {s} → {e} (15 ngày)',
+  prizeTable:'Hạng 1: <b>1.000.000 AGC</b> · Hạng 2: <b>500.000</b> · Hạng 3: <b>300.000</b> · Hạng 4–10: <b>100.000</b> mỗi người',
+  prizeRules:'Chỉ tính phòng Agent ID. Mỗi Agent ID lấy trận điểm cao nhất, mỗi ví 1 giải. Điểm được máy chủ kiểm chứng (trận đủ 5 phút, điểm không vượt mức tối đa của trận). Giải trả bằng AGC trong 24 giờ sau khi vòng kết thúc, sau khi ban tổ chức rà soát.',
+  prizeStandingsT:'Bảng xếp hạng vòng giải (trực tiếp)',
+  prizeEmpty:'Chưa có kết quả hợp lệ. Vào phòng Agent ID đấu trận đầu tiên đi!',
+  prizePlayers:'{n} người chơi đã có kết quả hợp lệ',
+  prizeFull:'Xem trang giải thưởng đầy đủ',
   participantsLink:'Danh sách người tham gia / Participants',
   jumpBtn:'NHẢY', fireBtn:'BẮN'
 },
@@ -1311,7 +1348,15 @@ en:{
   allTimeLb:'All-time leaderboard',
   mpNoScores:'No scores yet. Play the first match!',
   disclaimer:'A community project, not affiliated with the AGC team or Binance.',
-  lbNote:'Scores are reported by the client and only capped by the server; the leaderboard has no prizes for now.',
+  lbNote:'Fun leaderboards: scores are reported by the client and only capped by the server. Prize standings count only server-validated Agent ID room results.',
+  prizeTitle:'🏆 PRIZE ROUND 1 — 2,500,000 AGC',
+  prizeDates:'Round 1: {s} → {e} (15 days)',
+  prizeTable:'1st: <b>1,000,000 AGC</b> · 2nd: <b>500,000</b> · 3rd: <b>300,000</b> · 4th–10th: <b>100,000</b> each',
+  prizeRules:'Agent ID rooms only. Each Agent ID counts its best single match; one prize per wallet. Scores are server-validated (full 5-minute matches; score cannot exceed the match maximum). Prizes are paid in AGC within 24 hours after the round ends, after organizer review.',
+  prizeStandingsT:'Prize standings (live)',
+  prizeEmpty:'No valid results yet. Play the first Agent ID room match!',
+  prizePlayers:'{n} players with a valid result',
+  prizeFull:'Full prize page',
   participantsLink:'Participants (signature-verified)',
   jumpBtn:'JUMP', fireBtn:'FIRE'
 },
@@ -1394,7 +1439,15 @@ zh:{
   allTimeLb:'历史排行榜',
   mpNoScores:'暂无成绩，来打第一局吧！',
   disclaimer:'社区项目，与 AGC 团队或币安无关。',
-  lbNote:'分数由玩家设备上报，服务器仅做上限限制；排行榜目前没有奖品。',
+  lbNote:'趣味排行榜：分数由玩家设备上报，服务器仅做上限限制。奖金排名只计算经服务器验证的 Agent ID 房间成绩。',
+  prizeTitle:'🏆 第 1 轮奖金赛 — 2,500,000 AGC',
+  prizeDates:'第 1 轮：{s} → {e}（15 天）',
+  prizeTable:'第 1 名：<b>1,000,000 AGC</b> · 第 2 名：<b>500,000</b> · 第 3 名：<b>300,000</b> · 第 4–10 名：每人 <b>100,000</b>',
+  prizeRules:'仅计算 Agent ID 房间。每个 Agent ID 取单场最高分；每个钱包一份奖。分数经服务器验证（须打满 5 分钟；分数不得超过该场上限）。奖金在轮次结束后 24 小时内以 AGC 发放（经主办方审核）。',
+  prizeStandingsT:'奖金排名（实时）',
+  prizeEmpty:'暂无有效成绩。来打第一场 Agent ID 房间比赛吧！',
+  prizePlayers:'{n} 名玩家已有有效成绩',
+  prizeFull:'完整奖金页面',
   participantsLink:'参与者名单（签名验证）',
   jumpBtn:'跳跃', fireBtn:'射击'
 }};
@@ -1408,11 +1461,47 @@ function applyLang(l){
   document.getElementById('langZh').classList.toggle('on',l==='zh');
   var nodes=document.querySelectorAll('[data-i18n]');
   for(var i=0;i<nodes.length;i++){ var v=T(nodes[i].getAttribute('data-i18n')); if(v!=null)nodes[i].innerHTML=v; }
-  renderWallet(); updateHUD();
+  renderWallet(); updateHUD(); renderPrizes();
 }
 document.getElementById('langVi').addEventListener('click',function(){ applyLang('vi'); });
 document.getElementById('langEn').addEventListener('click',function(){ applyLang('en'); });
 document.getElementById('langZh').addEventListener('click',function(){ applyLang('zh'); });
+
+/* ============ VÒNG GIẢI THƯỞNG (dữ liệu từ /prizes.json) ============ */
+var PRIZE_DATA=null;
+function prizeFmtDate(iso){
+  var d=new Date(iso); if(isNaN(d.getTime()))return iso;
+  var loc=(LANG==='zh'?'zh-CN':LANG==='en'?'en-GB':'vi-VN');
+  try{ return d.toLocaleDateString(loc,{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Ho_Chi_Minh'}); }
+  catch(e){ return iso.slice(0,10); }
+}
+function renderPrizes(){
+  var box=document.getElementById('prizeStandings'); if(!box)return;
+  var dates=document.getElementById('prizeDates');
+  var players=document.getElementById('prizePlayers');
+  if(!PRIZE_DATA){ box.innerHTML=''; return; }
+  if(dates&&PRIZE_DATA.round) dates.textContent=fmt(T('prizeDates'),{s:prizeFmtDate(PRIZE_DATA.round.start),e:prizeFmtDate(PRIZE_DATA.round.end)});
+  var rows=(PRIZE_DATA.standings||[]);
+  if(!rows.length){
+    box.innerHTML='<div class="prizeRow"><span class="hn" style="color:var(--muted);">'+T('prizeEmpty')+'</span></div>';
+  } else {
+    box.innerHTML=rows.map(function(r){
+      var name=r.handle||((r.address||'').slice(0,6)+'…'+(r.address||'').slice(-4));
+      return '<div class="prizeRow"><span class="rk">#'+r.rank+'</span><span class="hn">'+name+'</span>'
+        +'<span class="mpScore">'+r.bestScore+'</span><span class="mpKills">☠ '+r.kills+'</span>'
+        +'<span class="pz">'+Number(r.prize).toLocaleString()+' AGC</span></div>';
+    }).join('');
+  }
+  if(players) players.textContent=fmt(T('prizePlayers'),{n:PRIZE_DATA.participants||0});
+}
+function fetchPrizes(){
+  try{
+    fetch('/prizes.json').then(function(r){ return r.ok?r.json():null; }).then(function(j){
+      if(j){ PRIZE_DATA=j; renderPrizes(); }
+    }).catch(function(){});
+  }catch(e){}
+}
+fetchPrizes();
 
 /* ============ VÍ & CỔNG GIỮ AGC THẬT (chỉ đọc số dư — không giao dịch, không ký) ============ */
 var AGC_TOKEN='0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6';
@@ -2225,7 +2314,7 @@ function mpSendState(force){
   var now=Date.now();
   if(!force&&now-MP.lastSend<500) return;
   MP.lastSend=now;
-  mpSend({t:'state', score:S.score, kills:S.kills, alive:(S.mode==='play'||S.mode==='mpcount'),
+  mpSend({t:'state', score:S.score, kills:S.kills, wave:S.wave, alive:(S.mode==='play'||S.mode==='mpcount'),
     x:Math.round(S.pos.x*100)/100, y:Math.round((S.pos.y-1.7)*100)/100, z:Math.round(S.pos.z*100)/100,
     h:Math.round(S.yaw*1000)/1000});
 }

@@ -346,7 +346,7 @@ class Sim {
   }
   state() {
     return {
-      score: this.score, kills: this.kills, alive: this.alive,
+      score: this.score, kills: this.kills, wave: this.wave, alive: this.alive,
       x: Math.round(this.x * 100) / 100, y: 0, z: Math.round(this.z * 100) / 100,
       h: Math.round(this.h * 1000) / 1000,
     };
