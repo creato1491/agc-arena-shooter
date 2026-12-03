@@ -2056,21 +2056,41 @@ async function mpEnsureWallet(){
   return true;
 }
 async function mpSign(code){
-  var msg='AGC Arena Shooter — join room '+code;
-  return window.ethereum.request({method:'personal_sign', params:[mpMsgHex(msg), W.addr]});
+  var td={
+    types:{EIP712Domain:[{name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'}],
+      Login:[{name:'wallet',type:'address'},{name:'room',type:'string'},{name:'statement',type:'string'},{name:'issuedAt',type:'uint64'}]},
+    primaryType:'Login',
+    domain:{name:'AGC Arena Shooter',version:'1',chainId:56},
+    message:{wallet:W.addr,room:code,
+      statement:'Join AGC Arena Shooter room '+code+'. This only proves I own this wallet. No transaction, no fee, no approval.',
+      issuedAt:Math.floor(Date.now()/1000)}
+  };
+  try{
+    var sig=await window.ethereum.request({method:'eth_signTypedData_v4',params:[W.addr,JSON.stringify(td)]});
+    return {sig:sig,typedData:td};
+  }catch(e){
+    if(e&&e.code===4001) throw e; /* user rejected — do not re-prompt */
+    var msg='AGC Arena Shooter — join room '+code;
+    var psig=await window.ethereum.request({method:'personal_sign',params:[mpMsgHex(msg),W.addr]});
+    return {sig:psig,typedData:null};
+  }
 }
 async function mpSignAndCreate(code){
   try{
     if(!(await mpEnsureWallet())) return;
-    var sig=await mpSign(code);
-    mpSend({t:'create', code:code, name:MP.myName, roomType:'agc', addr:W.addr, sig:sig});
+    var r=await mpSign(code);
+    var m={t:'create', code:code, name:MP.myName, roomType:'agc', addr:W.addr, sig:r.sig};
+    if(r.typedData) m.typedData=r.typedData;
+    mpSend(m);
   }catch(e){ mpShowErr(T('mpErrBadSig')); }
 }
 async function mpSignAndJoin(code){
   try{
     if(!(await mpEnsureWallet())) return;
-    var sig=await mpSign(code);
-    mpSend({t:'join', code:code, name:MP.myName, addr:W.addr, sig:sig});
+    var r=await mpSign(code);
+    var m={t:'join', code:code, name:MP.myName, addr:W.addr, sig:r.sig};
+    if(r.typedData) m.typedData=r.typedData;
+    mpSend(m);
   }catch(e){ mpShowErr(T('mpErrBadSig')); }
 }
 
@@ -2105,8 +2125,10 @@ async function mpPublic(){
   if(MP.roomType==='agc'){
     try{
       if(!(await mpEnsureWallet())) return;
-      var sig=await mpSign('AGENTP');
-      mpSend({t:'public', roomType:'agc', name:MP.myName, addr:W.addr, sig:sig});
+      var r=await mpSign('AGENTP');
+      var m={t:'public', roomType:'agc', name:MP.myName, addr:W.addr, sig:r.sig};
+      if(r.typedData) m.typedData=r.typedData;
+      mpSend(m);
     }catch(e){ mpShowErr(T('mpErrBadSig')); }
   } else {
     mpSend({t:'public', roomType:'practice', name:MP.myName});

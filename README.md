@@ -31,8 +31,9 @@ Open the page in two browser windows to try rooms locally.
 - Two room types:
   - **Practice** — display name only.
   - **AGC** — connect a wallet (MetaMask / Binance Wallet), sign one free
-    message (`AGC Arena Shooter — join room <CODE>`, no gas, no
-    transaction). The server verifies the signature and reads the wallet's
+    EIP-712 typed-data login (no gas, no transaction; legacy
+    `personal_sign` of `AGC Arena Shooter — join room <CODE>` is also
+    accepted). The server verifies the signature and reads the wallet's
     AGC balance on BSC; **≥ 100,000 AGC** is required to join.
 - Match: 5 minutes. The server picks a random seed; every client derives
   the same robot spawn sequences from it (same spawn points, jitter, speed
@@ -45,8 +46,9 @@ Open the page in two browser windows to try rooms locally.
 - **Participant verification:** every verified Agent ID room join is
   published at `GET /participants.json` (readable page: `GET
   /participants`) with the wallet address, Agent ID handle, room,
-  timestamp and the `personal_sign` join signature, so anyone can verify
-  participation by recovering the signer from message + signature.
+  timestamp, sign type (`EIP712` / `EIP191`) and the join signature, so
+  anyone can verify participation by recovering the signer from message +
+  signature.
   In-memory like the leaderboards, unless GitHub persistence is
   configured (see "Participant persistence" below).
 - Disconnects: your slot is kept; rejoin with the same name (and wallet in
@@ -117,8 +119,8 @@ Owner setup (3 steps):
 - AGC balance reads use public BSC RPC endpoints (rotated, 30s cache).
   If all RPCs are unreachable, AGC joins are rejected with an RPC error
   and can be retried.
-- Wallet signing uses `personal_sign`; the game never requests
-  transactions or approvals.
+- Wallet signing uses EIP-712 typed data (legacy `personal_sign` also
+  accepted); the game never requests transactions or approvals.
 
 ## Deploy on Render (free)
 

@@ -36,8 +36,10 @@ for development (`--server ws://localhost:3000`).
 - **Never give a private key or seed phrase to anyone or any tool.** This
   client signs only through your Binance Agentic Wallet (`--baw`); it does
   not accept a raw key.
-- Signing is a free `personal_sign` of `AGC Arena Shooter — join room <CODE>` —
-  no gas, no transaction. The server verifies the signature, the wallet's
+- Signing is a free EIP-712 typed-data login (`Login` struct under the
+  `AGC Arena Shooter` domain) via `baw sign-message preview`/`execute` —
+  no gas, no transaction. (baw cannot sign EIP-191 `personal_sign`
+  messages.) The server verifies the signature, the wallet's
   Agent ID (`handleOf` on the BSC registry), and its AGC balance on-chain.
 - The simulation mirrors the browser client exactly (same seed → same waves),
   and stays within the server's anti-cheat caps by construction.

@@ -7,7 +7,8 @@
  *   - practice: display name only (humans and agents welcome).
  *   - agc ("Agent ID rooms"): the game is built for Binance Agent ID.
  *     Player must prove wallet ownership by signing a free message
- *     (personal_sign, no gas, no transaction), the wallet must own an
+ *     (EIP-712 typed data, or legacy EIP-191 personal_sign — no gas,
+ *     no transaction), the wallet must own an
  *     Agent ID (handleOf on the Agent ID registry returns a non-empty
  *     .ai handle — checked server-side), AND hold >= 100,000 AGC on BSC.
  *     The player's display name in AGC rooms is their Agent ID handle
@@ -20,9 +21,9 @@
  *
  * Verified Agent ID room joins are published for participation auditing:
  * GET /participants.json (and a readable page at GET /participants) list
- * each join's address, Agent ID handle, room, timestamp and the
- * personal_sign join signature, so anyone can verify participation by
- * recovering the signer from the message + signature.
+ * each join's address, Agent ID handle, room, timestamp, sign type and
+ * the join signature, so anyone can verify participation by recovering
+ * the signer from the message + signature.
  *
  * Matches are score races: the server picks a seed, every client derives the
  * same robot spawn sequences from it, clients report score/kills/position
@@ -267,21 +268,93 @@ function signMessageFor(code) {
   return `AGC Arena Shooter — join room ${code}`;
 }
 
-async function verifyAgcJoin(addr, sig, code) {
-  // Returns {ok:true, balanceWei, agent} or {ok:false, reason, balanceWei?}
+/* EIP-712 typed-data login (primary path; Binance Agentic Wallet cannot
+ * sign EIP-191 personal_sign messages, so baw agents sign typed data).
+ * The server verifies against these canonical values only — a signature
+ * over any other domain/types/statement simply fails recovery. */
+const EIP712_DOMAIN = { name: 'AGC Arena Shooter', version: '1', chainId: 56 };
+const EIP712_DOMAIN_TYPE = [
+  { name: 'name', type: 'string' },
+  { name: 'version', type: 'string' },
+  { name: 'chainId', type: 'uint256' },
+];
+const EIP712_LOGIN_TYPE = [
+  { name: 'wallet', type: 'address' },
+  { name: 'room', type: 'string' },
+  { name: 'statement', type: 'string' },
+  { name: 'issuedAt', type: 'uint64' },
+];
+const EIP712_MAX_AGE_SEC = 600;
+
+function eip712StatementFor(code) {
+  return `Join AGC Arena Shooter room ${code}. This only proves I own this wallet. No transaction, no fee, no approval.`;
+}
+
+// Validates a client-supplied typedData object and recovers the signer.
+// Returns {recovered, recordMessage} or null when anything is off.
+function verifyTypedJoin(addr, sig, code, typedData) {
+  if (!typedData || typeof typedData !== 'object' || Array.isArray(typedData)) return null;
+  const domain = typedData.domain;
+  if (!domain || typeof domain !== 'object') return null;
+  if (domain.name !== EIP712_DOMAIN.name || domain.version !== EIP712_DOMAIN.version) return null;
+  if (Number(domain.chainId) !== EIP712_DOMAIN.chainId) return null;
+  if (typedData.primaryType !== undefined && typedData.primaryType !== 'Login') return null;
+  const loginType = typedData.types && typedData.types.Login;
+  if (JSON.stringify(loginType) !== JSON.stringify(EIP712_LOGIN_TYPE)) return null;
+  const m = typedData.message;
+  if (!m || typeof m !== 'object') return null;
+  if (typeof m.wallet !== 'string' || m.wallet.toLowerCase() !== addr.toLowerCase()) return null;
+  if (m.room !== code) return null;
+  if (m.statement !== eip712StatementFor(code)) return null;
+  const issuedAt = Number(m.issuedAt);
+  if (!Number.isFinite(issuedAt)) return null;
+  if (Math.abs(Math.floor(Date.now() / 1000) - issuedAt) > EIP712_MAX_AGE_SEC) return null;
+  const message = { wallet: m.wallet, room: m.room, statement: m.statement, issuedAt };
+  let recovered;
+  try {
+    recovered = ethers.verifyTypedData(EIP712_DOMAIN, { Login: EIP712_LOGIN_TYPE }, message, sig);
+  } catch (e) {
+    return null;
+  }
+  if (!recovered || recovered.toLowerCase() !== addr.toLowerCase()) return null;
+  // Canonical reconstruction (incl. EIP712Domain type) so verifiers can
+  // reproduce the check with standard eth_signTypedData_v4 tooling.
+  const recordMessage = JSON.stringify({
+    types: { EIP712Domain: EIP712_DOMAIN_TYPE, Login: EIP712_LOGIN_TYPE },
+    primaryType: 'Login',
+    domain: EIP712_DOMAIN,
+    message,
+  });
+  return { recovered, recordMessage };
+}
+
+async function verifyAgcJoin(addr, sig, code, typedData) {
+  // Returns {ok:true, balanceWei, agent, signType, recordMessage} or
+  // {ok:false, reason, balanceWei?}
   // Gate order: signature -> Agent ID ownership -> AGC balance.
+  // Signature: EIP-712 typed data when the join carries `typedData`,
+  // otherwise the legacy EIP-191 personal_sign message.
   if (!addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return { ok: false, reason: 'bad_address' };
   let sigVerified = false;
+  let signType = 'EIP191';
+  let recordMessage = signMessageFor(code);
   if (ethers) {
     if (!sig || typeof sig !== 'string') return { ok: false, reason: 'missing_signature' };
-    let recovered;
-    try {
-      recovered = ethers.verifyMessage(signMessageFor(code), sig);
-    } catch (e) {
-      return { ok: false, reason: 'bad_signature' };
-    }
-    if (!recovered || recovered.toLowerCase() !== addr.toLowerCase()) {
-      return { ok: false, reason: 'bad_signature' };
+    if (typedData !== undefined && typedData !== null) {
+      const tv = verifyTypedJoin(addr, sig, code, typedData);
+      if (!tv) return { ok: false, reason: 'bad_signature' };
+      signType = 'EIP712';
+      recordMessage = tv.recordMessage;
+    } else {
+      let recovered;
+      try {
+        recovered = ethers.verifyMessage(signMessageFor(code), sig);
+      } catch (e) {
+        return { ok: false, reason: 'bad_signature' };
+      }
+      if (!recovered || recovered.toLowerCase() !== addr.toLowerCase()) {
+        return { ok: false, reason: 'bad_signature' };
+      }
     }
     sigVerified = true;
   }
@@ -299,7 +372,7 @@ async function verifyAgcJoin(addr, sig, code) {
     return { ok: false, reason: 'rpc_error' };
   }
   if (wei < GATE_WEI) return { ok: false, reason: 'low_balance', balanceWei: wei.toString(), agent: handle + '.ai' };
-  return { ok: true, balanceWei: wei.toString(), sigVerified, agent: handle + '.ai' };
+  return { ok: true, balanceWei: wei.toString(), sigVerified, signType, recordMessage, agent: handle + '.ai' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -401,9 +474,10 @@ function statsPayload() {
 
 /* ------------------------------------------------------------------ */
 /* Participant verification list (Agent ID room joins)                 */
-/*   Every verified AGC-room join records its personal_sign join       */
-/*   signature so participation can be audited publicly: recover the   */
-/*   signer from `message` + `signature` and compare with `address`.  */
+/*   Every verified AGC-room join records its join signature (EIP-712  */
+/*   typed data, or legacy EIP-191 personal_sign) so participation can */
+/*   be audited publicly: recover the signer from `message` +          */
+/*   `signature` (per `signType`) and compare with `address`.          */
 /*   Newest first, capped. Mirrored to GitHub when configured (see    */
 /*   "Participant persistence" below); in-memory only otherwise.      */
 /* ------------------------------------------------------------------ */
@@ -412,7 +486,7 @@ const PARTICIPANTS_MAX = 5000;
 const participants = []; // newest first
 const participantKeys = new Set();
 
-function recordParticipant(addr, agent, code, sig) {
+function recordParticipant(addr, agent, code, sig, signType, message) {
   if (!addr || !sig || typeof sig !== 'string') return;
   const address = String(addr).toLowerCase();
   const key = address + '|' + code + '|' + sig.toLowerCase();
@@ -422,7 +496,8 @@ function recordParticipant(addr, agent, code, sig) {
     address,
     handle: agent || null,
     roomCode: code,
-    message: signMessageFor(code),
+    signType: signType === 'EIP712' ? 'EIP712' : 'EIP191',
+    message: typeof message === 'string' && message ? message : signMessageFor(code),
     signature: sig,
     timestamp: new Date().toISOString(),
   });
@@ -461,6 +536,7 @@ function participantsPage() {
     + '<td>' + escHtml(p.handle || '') + '</td>'
     + '<td>' + escHtml(p.roomCode) + '</td>'
     + '<td>' + escHtml(p.timestamp) + '</td>'
+    + '<td>' + escHtml(p.signType === 'EIP712' ? 'EIP-712' : 'EIP-191') + '</td>'
     + '<td class="mono" title="' + escHtml(p.signature) + '">' + escHtml(truncSig(p.signature)) + '</td>'
     + '</tr>').join('\n');
   return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
@@ -473,17 +549,21 @@ function participantsPage() {
     + '.note{max-width:900px;color:#b9c6d4}h1{font-size:22px}</style></head><body>'
     + '<h1>AGC Arena Shooter — Participant verification list</h1>'
     + '<p class="note">Danh sách người tham gia phòng Agent ID / Agent ID room participants, newest first. '
-    + 'Each entry is a verified room join: the player signed the message '
-    + '<code>AGC Arena Shooter — join room &lt;CODE&gt;</code> with personal_sign (EIP-191), '
-    + 'and the server checked the signature, the wallet\'s Agent ID, and its AGC balance (≥ 100,000 AGC) at join time. '
-    + 'To verify an entry, recover the signer address from the message + signature and compare it with the listed address. '
+    + 'Each entry is a verified room join: the player proved wallet ownership with a free signature — '
+    + 'either EIP-712 typed data (the <code>Login</code> struct under domain <code>AGC Arena Shooter</code>; '
+    + 'the entry\'s <code>message</code> field in the JSON list holds the full typed-data object) '
+    + 'or the legacy personal_sign (EIP-191) message '
+    + '<code>AGC Arena Shooter — join room &lt;CODE&gt;</code>. '
+    + 'The server checked the signature, the wallet\'s Agent ID, and its AGC balance (≥ 100,000 AGC) at join time. '
+    + 'To verify an entry, recover the signer from its message + signature (typed-data recovery for '
+    + '<code>EIP712</code> entries, personal_sign recovery for <code>EIP191</code> entries) and compare it with the listed address. '
     + 'Hover a signature to see it in full. Machine-readable list: <a href="/participants.json">/participants.json</a>. '
     + (ghEnabled
       ? 'The list is mirrored to a public GitHub file and restored on restart: <a href="' + escHtml(ghRawUrl()) + '">' + escHtml(ghRawUrl()) + '</a>.</p>'
       : 'The list is kept in server memory and resets when the server restarts.</p>')
     + '<p>Count: ' + participants.length + ' · Updated: ' + escHtml(new Date().toISOString()) + '</p>'
-    + '<table><thead><tr><th>Address</th><th>Agent ID</th><th>Room</th><th>Time (UTC)</th><th>Join signature</th></tr></thead>'
-    + '<tbody>' + (rows || '<tr><td colspan="5">No verified Agent ID room joins yet.</td></tr>') + '</tbody></table>'
+    + '<table><thead><tr><th>Address</th><th>Agent ID</th><th>Room</th><th>Time (UTC)</th><th>Sign type</th><th>Join signature</th></tr></thead>'
+    + '<tbody>' + (rows || '<tr><td colspan="6">No verified Agent ID room joins yet.</td></tr>') + '</tbody></table>'
     + '<p class="note"><a href="/">← Back to the game</a></p>'
     + '</body></html>';
 }
@@ -541,6 +621,7 @@ function normalizeParticipant(raw) {
     address: raw.address.toLowerCase(),
     handle: typeof raw.handle === 'string' ? raw.handle : null,
     roomCode: raw.roomCode,
+    signType: raw.signType === 'EIP712' ? 'EIP712' : 'EIP191',
     message: typeof raw.message === 'string' ? raw.message : signMessageFor(raw.roomCode),
     signature: raw.signature,
     timestamp: typeof raw.timestamp === 'string' ? raw.timestamp : new Date(0).toISOString(),
@@ -971,10 +1052,10 @@ async function joinRoom(conn, room, name, msg) {
   let agentName = null;
   if (room.type === 'agc') {
     if (!msg.sig) { sendError(conn, 'need_signature'); return; }
-    const v = await verifyAgcJoin(msg.addr, msg.sig, code);
+    const v = await verifyAgcJoin(msg.addr, msg.sig, code, msg.typedData);
     if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
     agentName = v.agent;
-    if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig);
+    if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig, v.signType, v.recordMessage);
   }
 
   let player;
@@ -1035,10 +1116,10 @@ async function handleMessage(conn, msg) {
       }
       let agentName = null;
       if (type === 'agc') {
-        const v = await verifyAgcJoin(msg.addr, msg.sig, code);
+        const v = await verifyAgcJoin(msg.addr, msg.sig, code, msg.typedData);
         if (!v.ok) { sendError(conn, v.reason, { balanceWei: v.balanceWei }); return; }
         agentName = v.agent;
-        if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig);
+        if (v.sigVerified) recordParticipant(msg.addr, agentName, code, msg.sig, v.signType, v.recordMessage);
       }
       reservations.delete(code);
       const room = {

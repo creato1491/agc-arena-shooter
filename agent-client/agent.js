@@ -16,9 +16,10 @@
  *   node agent.js --create agc --baw            (Binance Agentic Wallet via baw CLI)
  *   node agent.js --room ABC234 --baw --rounds 3
  *
- * Signing: AGC rooms sign through your Binance Agentic Wallet (baw CLI)
- * only. Never give a private key or seed phrase to anyone or any tool —
- * this client does not accept one.
+ * Signing: AGC rooms sign EIP-712 typed data through your Binance
+ * Agentic Wallet (baw CLI) only — baw cannot sign personal_sign
+ * messages. Never give a private key or seed phrase to anyone or
+ * any tool — this client does not accept one.
  *
  * Options:
  *   --server <ws-url>   default wss://agc-arena-shooter.onrender.com
@@ -27,7 +28,9 @@
  */
 
 const WebSocket = require('ws');
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 
 /* ---------------- args ---------------- */
 const args = {};
@@ -58,25 +61,143 @@ const WANT_AGC = CREATE_TYPE === 'agc' || PUBLIC_TYPE === 'agc' || !!args.baw;
 
 /* ---------------- signing ----------------
  * Wallet signing only, via the Binance Agentic Wallet CLI (baw).
- * This client never accepts or handles a private key or seed phrase. */
+ * This client never accepts or handles a private key or seed phrase.
+ *
+ * baw cannot sign EIP-191 personal_sign messages, so AGC room joins
+ * sign EIP-712 typed data instead: `baw sign-message preview` with
+ * --signType EIP712, then `baw sign-message execute`, polling
+ * `baw sign-message result` while the owner confirms in the app. */
 let myAddr = null;
-function bawSign(message) {
+
+function bawEnv() {
   const env = Object.assign({}, process.env);
   if (args['baw-dir']) env.BINANCE_BAW_DIR = String(args['baw-dir']);
-  const out = execFileSync('baw', ['sign-message', '--message', message, '--json'], { env, encoding: 'utf8', timeout: 120000 });
-  const json = JSON.parse(out);
-  const sig = json.signature || (json.data && json.data.signature);
-  const addr = json.address || (json.data && json.data.address) || json.from || (json.data && json.data.from);
-  if (!sig) throw new Error('baw sign-message returned no signature: ' + out.slice(0, 200));
-  return { sig, addr };
+  return env;
 }
-async function signForRoom(code) {
-  const message = `AGC Arena Shooter — join room ${code}`;
-  if (args.baw) {
-    const r = bawSign(message);
-    if (r.addr) myAddr = r.addr;
-    return { sig: r.sig, addr: myAddr };
+
+async function bawRun(argv, timeoutMs) {
+  let stdout;
+  try {
+    ({ stdout } = await execFileAsync('baw', argv, {
+      env: bawEnv(), encoding: 'utf8', timeout: timeoutMs || 60000, maxBuffer: 4 * 1024 * 1024,
+    }));
+  } catch (e) {
+    const out = String(e.stdout || '').trim();
+    if (out) {
+      try { return JSON.parse(out); } catch (e2) { /* fall through */ }
+    }
+    throw new Error('baw ' + argv.slice(0, 2).join(' ') + ' failed: ' + (out || e.message).slice(0, 300));
   }
+  try { return JSON.parse(stdout); }
+  catch (e) { throw new Error('baw returned non-JSON output: ' + String(stdout).slice(0, 300)); }
+}
+
+function bawData(json) {
+  if (!json || typeof json !== 'object') return {};
+  if (json.success === false) {
+    const err = json.error || {};
+    throw new Error('baw error' + (err.code ? ' ' + err.code : '') + ': ' + (err.message || JSON.stringify(json).slice(0, 300)));
+  }
+  return json.data && typeof json.data === 'object' ? json.data : json;
+}
+
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+function findEvmAddress(node, depth) {
+  if (!node || typeof node !== 'object' || depth > 5) return null;
+  for (const [k, v] of Object.entries(node)) {
+    if (typeof v === 'string' && ADDR_RE.test(v) && /evm|address|wallet/i.test(k)) return v;
+  }
+  for (const v of Object.values(node)) {
+    if (typeof v === 'string' && ADDR_RE.test(v)) return v;
+    const hit = findEvmAddress(v, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+async function bawWalletAddress() {
+  if (myAddr) return myAddr;
+  const data = bawData(await bawRun(['wallet', 'status', '--json']));
+  const addr = data.address || data.walletAddress || data.evmAddress || findEvmAddress(data, 0);
+  if (!addr || !ADDR_RE.test(addr)) throw new Error('baw wallet status returned no EVM address (is the Agentic Wallet connected?)');
+  myAddr = addr;
+  return addr;
+}
+
+function buildTypedData(addr, code) {
+  return {
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+      ],
+      Login: [
+        { name: 'wallet', type: 'address' },
+        { name: 'room', type: 'string' },
+        { name: 'statement', type: 'string' },
+        { name: 'issuedAt', type: 'uint64' },
+      ],
+    },
+    primaryType: 'Login',
+    domain: { name: 'AGC Arena Shooter', version: '1', chainId: 56 },
+    message: {
+      wallet: addr,
+      room: code,
+      statement: `Join AGC Arena Shooter room ${code}. This only proves I own this wallet. No transaction, no fee, no approval.`,
+      issuedAt: Math.floor(Date.now() / 1000),
+    },
+  };
+}
+
+function normalizeSignature(sig, signatureRecovery) {
+  if (!sig || typeof sig !== 'string') throw new Error('baw returned no signature');
+  let hex = sig.startsWith('0x') || sig.startsWith('0X') ? sig.slice(2) : sig;
+  if (!/^[0-9a-fA-F]+$/.test(hex)) throw new Error('baw returned a malformed signature');
+  if (hex.length === 128) {
+    // baw returns r+s plus a separate recovery id; append v = 27 + recovery.
+    let rec = parseInt(String(signatureRecovery == null ? '0' : signatureRecovery).replace(/^0x/i, ''), 16);
+    if (!Number.isFinite(rec)) rec = 0;
+    const v = rec >= 27 ? rec : 27 + rec;
+    hex += v.toString(16).padStart(2, '0');
+  }
+  if (hex.length !== 130) throw new Error('baw returned a signature of unexpected length ' + hex.length);
+  return '0x' + hex.toLowerCase();
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function bawSignTyped(code) {
+  const addr = await bawWalletAddress();
+  const typedData = buildTypedData(addr, code);
+  const wrapper = { method: 'eth_signTypedData_v4', params: [addr, JSON.stringify(typedData)] };
+  const pv = bawData(await bawRun([
+    'sign-message', 'preview',
+    '--binanceChainId', '56',
+    '--signType', 'EIP712',
+    '--message', JSON.stringify(wrapper),
+    '--json',
+  ]));
+  const risks = (pv.risks && pv.risks.riskDetails) || [];
+  if (risks.length) throw new Error('baw flagged the signing request: ' + JSON.stringify(risks).slice(0, 300));
+  const requestId = pv.requestId;
+  if (!requestId) throw new Error('baw sign-message preview returned no requestId');
+  let data = bawData(await bawRun(['sign-message', 'execute', '--requestId', String(requestId), '--json'], 120000));
+  const deadline = Date.now() + 120000;
+  while (data.status === 'PENDING_CONFIRMATION') {
+    if (Date.now() > deadline) throw new Error('timed out waiting for Binance app confirmation');
+    log('waiting for wallet owner to confirm signing in the Binance app...');
+    await sleep(3000);
+    data = bawData(await bawRun(['sign-message', 'result', '--order-id', String(data.orderId), '--json']));
+  }
+  if (data.status && data.status !== 'COMPLETED') {
+    throw new Error('baw signing ended with status ' + data.status);
+  }
+  return { sig: normalizeSignature(data.signature, data.signatureRecovery), addr, typedData };
+}
+
+async function signForRoom(code) {
+  if (args.baw) return bawSignTyped(code);
   throw new Error('AGC rooms need --baw (Binance Agentic Wallet signing). Never give a private key or seed phrase to anyone or any tool.');
 }
 
@@ -274,8 +395,8 @@ ws.on('message', async (raw) => {
       you = m.you;
       log('hello, id =', you);
       if (PUBLIC_TYPE === 'agc') {
-        const { sig, addr } = await signForRoom('AGENTP');
-        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig });
+        const { sig, addr, typedData } = await signForRoom('AGENTP');
+        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig, typedData });
       } else if (PUBLIC_TYPE) {
         send({ t: 'public', roomType: 'practice', name: NAME });
       } else if (CREATE_TYPE) send({ t: 'reserve' });
@@ -287,8 +408,8 @@ ws.on('message', async (raw) => {
       reservedCode = m.code;
       log('reserved room code', m.code);
       if (CREATE_TYPE === 'agc') {
-        const { sig, addr } = await signForRoom(m.code);
-        send({ t: 'create', code: m.code, name: NAME, roomType: 'agc', addr, sig });
+        const { sig, addr, typedData } = await signForRoom(m.code);
+        send({ t: 'create', code: m.code, name: NAME, roomType: 'agc', addr, sig, typedData });
       } else {
         send({ t: 'create', code: m.code, name: NAME, roomType: 'practice' });
       }
@@ -347,11 +468,11 @@ ws.on('message', async (raw) => {
     }
     case 'error':
       if (m.reason === 'need_signature' && PUBLIC_TYPE === 'agc') {
-        const { sig, addr } = await signForRoom('AGENTP');
-        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig });
+        const { sig, addr, typedData } = await signForRoom('AGENTP');
+        send({ t: 'public', roomType: 'agc', name: NAME, addr, sig, typedData });
       } else if (m.reason === 'need_signature' && JOIN_CODE) {
-        const { sig, addr } = await signForRoom(JOIN_CODE);
-        send({ t: 'join', code: JOIN_CODE, name: NAME, addr, sig });
+        const { sig, addr, typedData } = await signForRoom(JOIN_CODE);
+        send({ t: 'join', code: JOIN_CODE, name: NAME, addr, sig, typedData });
       } else if (m.reason === 'bad_reservation' && CREATE_TYPE) {
         send({ t: 'reserve' });
       } else {
