@@ -4,8 +4,8 @@
  * its real --baw signing path without a live Binance session.
  *
  * Emulates the baw 1.12.0 surface the client uses:
- *   baw wallet status --json
- *     -> { success, data: { address, status, chainId } }
+ *   baw wallet address --json
+ *     -> { success, data: { addresses: [{ binanceChainId, chainName, address }] } }
  *   baw sign-message preview --binanceChainId 56 --signType EIP712
  *        --message '<eth_signTypedData_v4 wrapper JSON>' --json
  *     -> { success, data: { requestId, parsedMessage, risks } }
@@ -76,8 +76,8 @@ async function main() {
   if (!key) { console.error('TEST_WALLET_KEY not set'); process.exit(1); }
   const wallet = new Wallet(key);
 
-  if (args[0] === 'wallet' && args[1] === 'status') {
-    print({ success: true, data: { address: wallet.address, status: 'CONNECTED', chainId: 56 } });
+  if (args[0] === 'wallet' && args[1] === 'address') {
+    print({ success: true, data: { addresses: [{ binanceChainId: '56', chainName: 'BNB Smart Chain', address: wallet.address }] } });
     return;
   }
 

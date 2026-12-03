@@ -117,9 +117,15 @@ function findEvmAddress(node, depth) {
 
 async function bawWalletAddress() {
   if (myAddr) return myAddr;
-  const data = bawData(await bawRun(['wallet', 'status', '--json']));
-  const addr = data.address || data.walletAddress || data.evmAddress || findEvmAddress(data, 0);
-  if (!addr || !ADDR_RE.test(addr)) throw new Error('baw wallet status returned no EVM address (is the Agentic Wallet connected?)');
+  const data = bawData(await bawRun(['wallet', 'address', '--json']));
+  let addr = null;
+  if (Array.isArray(data.addresses)) {
+    const bsc = data.addresses.find((a) => String(a.binanceChainId) === '56');
+    const evm = data.addresses.find((a) => ADDR_RE.test(a.address || ''));
+    addr = (bsc && bsc.address) || (evm && evm.address) || null;
+  }
+  addr = addr || data.address || data.walletAddress || data.evmAddress || findEvmAddress(data, 0);
+  if (!addr || !ADDR_RE.test(addr)) throw new Error('baw wallet address returned no EVM address (is the Agentic Wallet connected?)');
   myAddr = addr;
   return addr;
 }
